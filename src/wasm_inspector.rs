@@ -37,4 +37,14 @@ impl WasmInspector {
         }
         Ok(summary)
     }
+
+    pub fn format_summary_markdown(summary: &WasmCustomSectionSummary) -> String {
+        format!(
+            "# Soroban WASM Custom Section Summary\n\n- **Has `contractspecv0`:** {}\n- **Has `contractmetav0`:** {}\n- **Spec Section Bytes:** {}\n- **Sections:** {}\n",
+            summary.has_contract_spec,
+            summary.has_contract_meta,
+            summary.spec_section_bytes,
+            summary.custom_section_names.join(", ")
+        )
+    }
 }
