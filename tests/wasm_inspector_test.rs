@@ -21,4 +21,8 @@ fn test_wasm_inspector_extracts_soroban_contractspecv0_custom_section() {
 
     // Corrupted bytes must fail cleanly
     assert!(WasmInspector::inspect_wasm_bytes(b"not-wasm").is_err());
+
+    let md = WasmInspector::format_summary_markdown(&summary);
+    assert!(md.contains("contractspecv0"));
+    assert!(md.contains("Spec Section Bytes:** 4"));
 }
