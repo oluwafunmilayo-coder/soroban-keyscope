@@ -99,4 +99,25 @@ impl XdrKeyEncoder {
         }
         Ok(findings)
     }
+
+    pub fn format_collisions_markdown(findings: &[XdrCollisionFinding]) -> String {
+        if findings.is_empty() {
+            return "# XDR Storage Key Collision Report\n\n- **Status:** CLEAN (0 intra-contract collisions)\n".to_string();
+        }
+        let mut out = format!(
+            "# XDR Storage Key Collision Report\n\n- **Status:** FAIL ({} intra-contract collisions)\n\n",
+            findings.len()
+        );
+        for f in findings {
+            out.push_str(&format!(
+                "- Contract `{}` ({:?}): {} bytes (`{}`) shared by {}\n",
+                f.contract,
+                f.domain,
+                f.xdr_bytes_len,
+                f.xdr_hex,
+                f.colliding_descriptions.join(", ")
+            ));
+        }
+        out
+    }
 }
