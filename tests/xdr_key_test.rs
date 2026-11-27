@@ -52,4 +52,6 @@ fn test_real_xdr_scval_encoding_allows_same_variant_in_different_contracts() {
 
     let findings = XdrKeyEncoder::detect_intra_contract_xdr_collisions(&keys).unwrap();
     assert!(findings.is_empty());
+    let clean_md = XdrKeyEncoder::format_collisions_markdown(&findings);
+    assert!(clean_md.contains("CLEAN"));
 }
