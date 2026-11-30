@@ -1,45 +1,38 @@
 # soroban-keyscope
 
-Storage key collision and namespace isolation verifier for Soroban smart contracts.
+Intra-Contract Soroban Storage Key Collision Verifier (`syn` AST + `stellar-xdr` `ScVal` + `wasmparser`).
 
 ## Overview
 
-Soroban smart contracts store data across three storage domains: **Instance**, **Persistent**, and **Temporary**. When data keys are structured dynamically (e.g., tuples, symbols, custom datatypes), unintentional namespace overlap can lead to critical state overwrites, storage integrity bugs, or unexpected collision hazards.
+Soroban isolates contract storage per contract address and per storage domain (`Persistent`, `Temporary`, `Instance`). Identical keys in **different** contracts never collide; however, two `#[contracttype]` enums inside the **same** contract that share a unit variant name (e.g., `AdminKey::Config` and `PoolKey::Config`) serialize to the **exact same** Soroban XDR `ScVec([ScSymbol("Config")])` bytes and silently overwrite each other at runtime.
 
-`soroban-keyscope` is a static analysis and verification tool that inspects contract storage schemas to ensure clean namespace segregation, collision resistance, and optimal ledger footprint efficiency.
+`soroban-keyscope` provides a runnable CLI to detect intra-contract XDR key collisions directly from Rust contract source files and inspect compiled `.wasm` custom sections:
 
-### Key Capabilities
+- **Rust AST + XDR Collision Scanner (`scan`)**: Walks `.rs` files using `syn`, extracts `#[contracttype]` enums, encodes keys into real `stellar-xdr` `ScVal` bytes, and flags exact intra-contract same-domain byte collisions (with zero cross-contract false positives).
+- **WASM Custom Section Inspector (`wasm`)**: Parses compiled `.wasm` binaries via `wasmparser` to verify `contractspecv0` and `contractmetav0` custom sections.
 
-- **Key Collision Detection**: Scans contract data structures to detect overlapping key spaces between distinct logical entities (e.g., user balances vs. administrative configuration).
-- **Storage Tier Validation**: Enforces appropriate tier usage (Instance vs. Persistent vs. Temporary) based on data lifetime expectations.
-- **Footprint Optimization**: Analyzes storage key byte overhead and footprint access patterns for execution cost reduction.
-- **Enum Namespace Verification**: Asserts proper enum-based key prefixing conventions to guarantee mathematical key isolation.
+See [docs/STORAGE_ISOLATION_MODEL.md](docs/STORAGE_ISOLATION_MODEL.md) for the exact Soroban storage isolation model.
 
-## Getting Started
+## Build & Run
 
-### Installation
+Requires Rust 1.85+.
 
 ```bash
-cargo install --path .
+# Scan a Soroban contract file or workspace directory for intra-contract XDR key collisions
+cargo run -- scan path/to/contracts --domain persistent --format markdown
+
+# Inspect a compiled Soroban .wasm binary for contractspecv0 / contractmetav0 sections
+cargo run -- wasm path/to/contract.wasm --format json
 ```
 
-### Usage
+## Verification
+
+Run the full unit, AST, XDR, WASM, and E2E CLI test suite:
 
 ```bash
-# Analyze a Soroban contract workspace
-soroban-keyscope analyze --path ./contracts/my_contract
-
-# Check specific WASM bytecode for storage key safety
-soroban-keyscope verify --wasm ./target/wasm32-unknown-unknown/release/contract.wasm
+cargo test
 ```
-
-## Roadmap
-
-- [ ] Storage key parser and type discriminator
-- [ ] Namespace collision detection across contract storage tiers
-- [ ] Enum-based key isolation verifier
-- [ ] Storage footprint efficiency and ledger TTL audit reporter
 
 ## License
 
-Apache-2.0 or MIT
+Apache-2.0 OR MIT
