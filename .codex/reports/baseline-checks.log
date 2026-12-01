@@ -1,0 +1,423 @@
+   Compiling soroban-keyscope v0.1.0 (<audit-copy>)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.12s
+cargo build --locked exit=0
+1/4 Running full soroban-keyscope Rust & E2E test suite...
+   Compiling soroban-keyscope v0.1.0 (<audit-copy>)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.57s
+     Running unittests src/lib.rs (<build-target>/debug/deps/soroban_keyscope-d324bacfdf502b47)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (<build-target>/debug/deps/soroban_keyscope-3f9d25ee0efc5413)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/analyzer_test.rs (<build-target>/debug/deps/analyzer_test-81082fa574047924)
+
+running 2 tests
+test test_storage_rent_estimation ... ok
+test test_domain_footprint_breakdown ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/ast_extractor_test.rs (<build-target>/debug/deps/ast_extractor_test-73a643b6ccdecd11)
+
+running 2 tests
+test test_workspace_ast_analysis_ignores_identical_keys_across_separate_contracts ... ok
+test test_ast_extractor_parses_real_soroban_contract_and_catches_enum_xdr_collision ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli_e2e_test.rs (<build-target>/debug/deps/cli_e2e_test-39405be3de2a0a9c)
+
+running 4 tests
+test cli_wasm_inspects_custom_sections ... ok
+test cli_scan_sarif_and_out_file_export ... ok
+test cli_footprint_reports_rent_and_flags_temporary_storage_hazards ... ok
+test cli_scan_detects_intra_contract_collision_and_ignores_cross_contract_isolation ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/keyscope_test.rs (<build-target>/debug/deps/keyscope_test-66d275552298f13b)
+
+running 9 tests
+test test_clean_namespaced_storage_keys ... ok
+test test_cli_guide_exists_and_contains_sections ... ok
+test test_cross_contract_identical_keys_do_not_collide ... ok
+test test_key_type_display_formatting ... ok
+test test_cross_domain_isolation ... ok
+test test_nested_tuple_and_i128_keys ... ok
+test test_intra_contract_storage_collision_detection ... ok
+test test_oversized_key_detection ... ok
+test test_unscoped_symbol_flagging ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/reporter_test.rs (<build-target>/debug/deps/reporter_test-1add7d846686663f)
+
+running 5 tests
+test test_html_layout_visualization ... ok
+test test_svg_badge_generation ... ok
+test test_csv_layout_export ... ok
+test test_ascii_layout_visualization ... ok
+test test_mock_storage_dump_fixture_deserialization ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/rules_test.rs (<build-target>/debug/deps/rules_test-4f285e0da877d51c)
+
+running 4 tests
+test test_lint_tuple_discriminants ... ok
+test test_lint_instance_storage_key_size ... ok
+test test_temporary_storage_hazard_detector ... ok
+test test_ttl_alert_level_classifier ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/wasm_inspector_test.rs (<build-target>/debug/deps/wasm_inspector_test-e98d6f8b7fc6fc46)
+
+running 1 test
+test test_wasm_inspector_extracts_soroban_contractspecv0_custom_section ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/xdr_key_test.rs (<build-target>/debug/deps/xdr_key_test-23fc60868ee201dc)
+
+running 2 tests
+test test_real_xdr_scval_encoding_allows_same_variant_in_different_contracts ... ok
+test test_real_xdr_scval_encoding_detects_same_variant_collision_across_enums_in_same_contract ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests soroban_keyscope
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+2/4 Scanning clean Soroban contract source (expect exit 0)...
+3/4 Running storage footprint & rent estimation...
+4/4 Verifying intra-contract XDR collision detection (expect exit 1 + SARIF)...
+All soroban-keyscope verification checks passed.
+bash scripts/verify-all.sh exit=0
+Diff in <audit-copy>/src/ast_extractor.rs:26:
+         contract_name: &str,
+         rust_source: &str,
+     ) -> Result<ExtractedContractSchema, String> {
+-        let ast = syn::parse_file(rust_source).map_err(|e| format!("Rust syntax parse error: {e}"))?;
++        let ast =
++            syn::parse_file(rust_source).map_err(|e| format!("Rust syntax parse error: {e}"))?;
+         let mut variants = Vec::new();
+
+         for item in &ast.items {
+Diff in <audit-copy>/src/collision_detector.rs:47:
+         Self::analyze_with_budget(keys, Self::DEFAULT_MAX_KEY_SIZE)
+     }
+
+-    pub fn analyze_with_budget(keys: &[StorageKeyDefinition], max_key_size: usize) -> AnalysisReport {
++    pub fn analyze_with_budget(
++        keys: &[StorageKeyDefinition],
++        max_key_size: usize,
++    ) -> AnalysisReport {
+         let mut report = AnalysisReport::default();
+         // Soroban isolates storage per contract ID, so collisions are strictly
+         // scoped to (source_contract, storage_domain, serialized_bytes).
+Diff in <audit-copy>/src/collision_detector.rs:83:
+             }
+
+             // Check for intra-contract collision within the same storage domain
+-            let scope_key = (key_def.source_contract.clone(), key_def.domain, bytes.clone());
++            let scope_key = (
++                key_def.source_contract.clone(),
++                key_def.domain,
++                bytes.clone(),
++            );
+             if let Some(existing) = byte_map.get(&scope_key) {
+                 report.violations.push(KeyViolation::DirectCollision {
+                     domain: key_def.domain,
+Diff in <audit-copy>/src/reporter.rs:44:
+     }
+
+     pub fn format_html(keys: &[StorageKeyDefinition], summary: &FootprintSummary) -> String {
+-        let mut out = String::from("<!DOCTYPE html>\n<html>\n<head>\n<title>Soroban Storage Layout</title>\n");
++        let mut out = String::from(
++            "<!DOCTYPE html>\n<html>\n<head>\n<title>Soroban Storage Layout</title>\n",
++        );
+         out.push_str("<style>\nbody { font-family: monospace; background: #0f172a; color: #f8fafc; padding: 20px; }\n");
+         out.push_str(".bar { height: 20px; border-radius: 4px; margin: 4px 0; display: flex; }\n");
+         out.push_str(".instance { background: #3b82f6; }\n.persistent { background: #10b981; }\n.temp { background: #f59e0b; }\n");
+Diff in <audit-copy>/src/reporter.rs:51:
+         out.push_str("</style>\n</head>\n<body>\n");
+-        out.push_str(&format!("<h1>Soroban Storage Footprint (Total: {} bytes)</h1>\n", summary.total_bytes));
+-        out.push_str(&format!("<p>Instance: {} B | Persistent: {} B | Temporary: {} B</p>\n", summary.instance_bytes, summary.persistent_bytes, summary.temporary_bytes));
++        out.push_str(&format!(
++            "<h1>Soroban Storage Footprint (Total: {} bytes)</h1>\n",
++            summary.total_bytes
++        ));
++        out.push_str(&format!(
++            "<p>Instance: {} B | Persistent: {} B | Temporary: {} B</p>\n",
++            summary.instance_bytes, summary.persistent_bytes, summary.temporary_bytes
++        ));
+         out.push_str("<div class=\"bar\">\n");
+         if summary.total_bytes > 0 {
+             let inst_pct = (summary.instance_bytes as f64 / summary.total_bytes as f64) * 100.0;
+Diff in <audit-copy>/src/reporter.rs:57:
+             let pers_pct = (summary.persistent_bytes as f64 / summary.total_bytes as f64) * 100.0;
+             let temp_pct = (summary.temporary_bytes as f64 / summary.total_bytes as f64) * 100.0;
+-            out.push_str(&format!("<div class=\"instance\" style=\"width: {:.1}%\"></div>\n", inst_pct));
+-            out.push_str(&format!("<div class=\"persistent\" style=\"width: {:.1}%\"></div>\n", pers_pct));
+-            out.push_str(&format!("<div class=\"temp\" style=\"width: {:.1}%\"></div>\n", temp_pct));
++            out.push_str(&format!(
++                "<div class=\"instance\" style=\"width: {:.1}%\"></div>\n",
++                inst_pct
++            ));
++            out.push_str(&format!(
++                "<div class=\"persistent\" style=\"width: {:.1}%\"></div>\n",
++                pers_pct
++            ));
++            out.push_str(&format!(
++                "<div class=\"temp\" style=\"width: {:.1}%\"></div>\n",
++                temp_pct
++            ));
+         }
+         out.push_str("</div>\n<ul>\n");
+         for k in keys {
+Diff in <audit-copy>/src/reporter.rs:65:
+-            out.push_str(&format!("<li>[{}] {} - {} ({} bytes)</li>\n", k.domain, k.source_contract, k.key, k.key.footprint_size()));
++            out.push_str(&format!(
++                "<li>[{}] {} - {} ({} bytes)</li>\n",
++                k.domain,
++                k.source_contract,
++                k.key,
++                k.key.footprint_size()
++            ));
+         }
+         out.push_str("</ul>\n</body>\n</html>\n");
+         out
+Diff in <audit-copy>/src/rules.rs:26:
+         warnings
+     }
+
+-    pub fn lint_instance_storage_keys(keys: &[StorageKeyDefinition], max_bytes: usize) -> Vec<String> {
++    pub fn lint_instance_storage_keys(
++        keys: &[StorageKeyDefinition],
++        max_bytes: usize,
++    ) -> Vec<String> {
+         let mut warnings = Vec::new();
+         for def in keys {
+-            if def.domain == crate::types::StorageDomain::Instance && def.key.footprint_size() > max_bytes {
++            if def.domain == crate::types::StorageDomain::Instance
++                && def.key.footprint_size() > max_bytes
++            {
+                 warnings.push(format!(
+                     "Contract '{}' instance key size ({} bytes) exceeds recommended max threshold of {} bytes",
+                     def.source_contract,
+Diff in <audit-copy>/src/rules.rs:57:
+         warnings
+     }
+
+-    pub fn classify_ttl_alert(live_until_ledger: u32, current_ledger: u32, min_threshold: u32) -> TtlAlertLevel {
++    pub fn classify_ttl_alert(
++        live_until_ledger: u32,
++        current_ledger: u32,
++        min_threshold: u32,
++    ) -> TtlAlertLevel {
+         if live_until_ledger <= current_ledger {
+             return TtlAlertLevel::Critical;
+         }
+Diff in <audit-copy>/src/types.rs:34:
+             Self::Symbol(s) => write!(f, "Symbol(\"{}\")", s),
+             Self::EnumVariant { enum_name, variant } => write!(f, "{}::{}", enum_name, variant),
+             Self::Tuple(items) => {
+-                let inner = items.iter().map(|k| k.to_string()).collect::<Vec<_>>().join(", ");
++                let inner = items
++                    .iter()
++                    .map(|k| k.to_string())
++                    .collect::<Vec<_>>()
++                    .join(", ");
+                 write!(f, "({})", inner)
+             }
+             Self::Address(a) => write!(f, "Address({})", a),
+Diff in <audit-copy>/src/xdr_key.rs:22:
+     pub fn to_scval(key: &KeyType) -> Result<ScVal, String> {
+         match key {
+             KeyType::Symbol(s) => {
+-                let sym = StringM::try_from(s.as_str()).map_err(|e| format!("invalid symbol: {e}"))?;
++                let sym =
++                    StringM::try_from(s.as_str()).map_err(|e| format!("invalid symbol: {e}"))?;
+                 Ok(ScVal::Symbol(ScSymbol(sym)))
+             }
+             KeyType::U32(n) => Ok(ScVal::U32(*n)),
+Diff in <audit-copy>/src/xdr_key.rs:31:
+                 lo: *n as u64,
+             })),
+             KeyType::Bytes(b) => {
+-                let bytes_m = BytesM::try_from(b.as_slice())
+-                    .map_err(|e| format!("invalid bytes: {e}"))?;
++                let bytes_m =
++                    BytesM::try_from(b.as_slice()).map_err(|e| format!("invalid bytes: {e}"))?;
+                 Ok(ScVal::Bytes(ScBytes(bytes_m)))
+             }
+             KeyType::Address(addr) => {
+Diff in <audit-copy>/src/main.rs:118:
+                     }
+                     "--format" => {
+                         if i + 1 >= args.len() {
+-                            eprintln!("error: --format requires a value (json, markdown, or sarif)");
++                            eprintln!(
++                                "error: --format requires a value (json, markdown, or sarif)"
++                            );
+                             return ExitCode::from(2);
+                         }
+                         format = args[i + 1].as_str();
+Diff in <audit-copy>/src/main.rs:139:
+                 }
+             }
+             if format != "json" && format != "markdown" && format != "sarif" {
+-                eprintln!("error: unsupported format '{format}' (expected json, markdown, or sarif)");
++                eprintln!(
++                    "error: unsupported format '{format}' (expected json, markdown, or sarif)"
++                );
+                 return ExitCode::from(2);
+             }
+
+Diff in <audit-copy>/src/main.rs:343:
+
+             let summary = StorageAnalyzer::summarize(&all_defs);
+             let is_persistent = domain != StorageDomain::Temporary;
+-            let estimated_rent_stroops =
+-                StorageAnalyzer::estimate_rent_stroops(summary.total_bytes, rent_ledgers, is_persistent);
++            let estimated_rent_stroops = StorageAnalyzer::estimate_rent_stroops(
++                summary.total_bytes,
++                rent_ledgers,
++                is_persistent,
++            );
+             let mut lint_warnings =
+                 KeyRulesEngine::lint_instance_storage_keys(&all_defs, max_instance_bytes);
+             lint_warnings.extend(KeyRulesEngine::lint_temporary_storage_hazards(&all_defs));
+Diff in <audit-copy>/tests/ast_extractor_test.rs:23:
+         }
+     "#;
+
+-    let schema = RustAstExtractor::extract_from_source("MultiModuleVault", sample_contract).unwrap();
++    let schema =
++        RustAstExtractor::extract_from_source("MultiModuleVault", sample_contract).unwrap();
+     assert_eq!(schema.contracttype_enums.len(), 4);
+     assert!(schema.detected_domains.contains(&StorageDomain::Instance));
+     assert!(schema.detected_domains.contains(&StorageDomain::Persistent));
+Diff in <audit-copy>/tests/cli_e2e_test.rs:21:
+     .unwrap();
+
+     let clean_out = Command::new(bin)
+-        .args(["scan", dir.to_str().unwrap(), "--domain", "persistent", "--format", "json"])
++        .args([
++            "scan",
++            dir.to_str().unwrap(),
++            "--domain",
++            "persistent",
++            "--format",
++            "json",
++        ])
+         .output()
+         .unwrap();
+     assert!(
+Diff in <audit-copy>/tests/cli_e2e_test.rs:80:
+         .unwrap();
+     let _ = fs::remove_file(&wasm_path);
+
+-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
++    assert!(
++        out.status.success(),
++        "stderr={}",
++        String::from_utf8_lossy(&out.stderr)
++    );
+     let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+     assert_eq!(json["has_contract_spec"], true);
+     assert_eq!(json["spec_section_bytes"], 4);
+Diff in <audit-copy>/tests/keyscope_test.rs:169:
+     ];
+
+     let report = CollisionDetector::analyze(&keys);
+-    assert!(report.is_clean(), "Different storage domains should not collide");
++    assert!(
++        report.is_clean(),
++        "Different storage domains should not collide"
++    );
+ }
+
+ #[test]
+Diff in <audit-copy>/tests/rules_test.rs:1:
+-use soroban_keyscope::{KeyRulesEngine, KeyType, StorageDomain, StorageKeyDefinition, TtlAlertLevel};
++use soroban_keyscope::{
++    KeyRulesEngine, KeyType, StorageDomain, StorageKeyDefinition, TtlAlertLevel,
++};
+
+ #[test]
+ fn test_lint_tuple_discriminants() {
+cargo fmt --check exit=1
+   Compiling itoa v1.0.19
+   Compiling memchr v2.8.3
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+    Checking typenum v1.20.1
+    Checking unicode-ident v1.0.27
+    Checking equivalent v1.0.3
+    Checking cfg-if v1.0.5
+    Checking proc-macro2 v1.0.107
+    Checking cpufeatures v0.2.17
+    Checking data-encoding v2.11.1
+    Checking hashbrown v0.17.1
+    Checking quote v1.0.47
+    Checking hex v0.4.3
+    Checking escape-bytes v0.1.1
+    Checking generic-array v0.14.7
+    Checking semver v1.0.28
+    Checking ethnum v1.5.3
+    Checking syn v2.0.119
+    Checking indexmap v2.14.2
+    Checking thiserror v2.0.21
+    Checking block-buffer v0.10.4
+    Checking crypto-common v0.1.7
+    Checking digest v0.10.7
+    Checking sha2 v0.10.9
+    Checking wasmparser v0.116.1
+    Checking serde_json v1.0.154
+    Checking serde v1.0.229
+   Compiling crate-git-revision v0.0.6
+   Compiling crate-git-revision v0.0.9
+   Compiling stellar-strkey v0.0.13
+   Compiling stellar-xdr v28.0.1
+    Checking soroban-keyscope v0.1.0 (<audit-copy>)
+error: field assignment outside of initializer for an instance created with Default::default()
+  --> src/analyzer.rs:36:9
+   |
+36 |         summary.total_keys = keys.len();
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+note: consider initializing the variable with `analyzer::FootprintSummary { total_keys: keys.len(), ..Default::default() }` and removing relevant reassignments
+  --> src/analyzer.rs:35:9
+   |
+35 |         let mut summary = FootprintSummary::default();
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#field_reassign_with_default
+   = note: `-D clippy::field-reassign-with-default` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::field_reassign_with_default)]`
+
+error: manually reimplementing `div_ceil`
+  --> src/analyzer.rs:65:18
+   |
+65 |         let kb = ((bytes as u64) + 1023) / 1024;
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: consider using `.div_ceil()`: `(bytes as u64).div_ceil(1024)`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.95.0/index.html#manual_div_ceil
+   = note: `-D clippy::manual-div-ceil` implied by `-D warnings`
+   = help: to override `-D warnings` add `#[allow(clippy::manual_div_ceil)]`
+
+error: could not compile `soroban-keyscope` (lib) due to 2 previous errors
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `soroban-keyscope` (lib test) due to 2 previous errors
+cargo clippy --locked --all-targets -- -D warnings exit=101
