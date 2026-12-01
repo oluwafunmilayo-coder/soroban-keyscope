@@ -1,0 +1,10 @@
+# Analysis limits
+
+- Keyscope uses Cargo metadata and a Rust syntax tree. It relies on valid Soroban Rust source. The scan neither builds the contract nor runs rustc's type checker or borrow checker.
+- The workspace pass follows library targets and ordinary inline and external modules. It does not resolve custom `#[path]` modules, generated source, external globs, package aliases for the SDK, or feature and target configurations. Test-only `cfg(test)` files are excluded. Other conditional constructs can make the report partial.
+- Contract IDs describe source declarations. Deployed addresses and the contract targeted by a dynamically selected environment are outside the source model.
+- The pass follows statically named functions and supported associated methods. Indirect dispatch, arbitrary library calls, generated methods, helper return values and forwarding unknown keys through parameters require manual tracing. Some such cases are invisible to a syntax pass.
+- Storage recognition requires a direct SDK `Env` binding and access chain. Handles stored in a local variable and unsupported key expressions produce diagnostics in recognized cases. A syntax pass cannot enumerate every storage operation hidden behind abstractions.
+- Supported keys include simple symbol constants, some literal scalar keys, literal SDK symbols, strings and addresses, recursively concrete tuples, and unit and positional `contracttype` union variants with supported field types. Numeric enums, user-defined nested fields and computed keys are outside the supported set. A typed tagged pattern represents the allowed field types and may match values a particular call site never constructs.
+- Value types come from supported typed bindings, literals, explicit method generic arguments and supported constructors. Unknown reads remain visible. Writes with unknown value types, conflicting types, diagnostics elsewhere in the workspace and schema-consumer warnings can prevent export.
+- XDR refers to individual concrete keys as `ScVal`. Ledger keys, deployed data, Wasm metadata, rent and TTL economics are outside this workflow.

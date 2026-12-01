@@ -1,48 +1,36 @@
-# soroban-keyscope
+# Soroban Keyscope
 
-Intra-Contract Soroban Storage Key Collision Verifier (`syn` AST + `stellar-xdr` `ScVal` + `wasmparser`).
+Keyscope reads an existing Soroban Rust workspace and reports the storage keys it can trace from contract methods. It shows which contract uses each key, the Instance, Persistent or Temporary domain, the value type when available, and the source location. For supported contracts it generates a [Sorobase storage-schema v0 sidecar](https://github.com/sorobase/storage-schema) for use with Sorobase's schema tooling.
 
-## Overview
+Use it when you inherit a contract or need to document its storage before a migration. Keyscope derives a draft from ordinary SDK calls and Rust declarations, without requiring schema annotations on the contract. Sorobase supplies the sidecar format, validation and ledger decoding.
 
-Soroban isolates contract storage per contract address and per storage domain (`Persistent`, `Temporary`, `Instance`). Identical keys in **different** contracts never collide; however, two `#[contracttype]` enums inside the **same** contract that share a unit variant name (e.g., `AdminKey::Config` and `PoolKey::Config`) serialize to the **exact same** Soroban XDR `ScVec([ScSymbol("Config")])` bytes and silently overwrite each other at runtime.
+## Try it
 
-`soroban-keyscope` provides a runnable CLI to detect intra-contract XDR key collisions directly from Rust contract source files and inspect compiled `.wasm` custom sections:
+With Rust installed through rustup, clone this repository and run these commands at its root. The example workspace has two crates, three contract declarations and storage in all three domains.
 
-- **Rust AST + XDR Collision Scanner (`scan`)**: Walks `.rs` files using `syn`, extracts `#[contracttype]` enums, encodes keys into real `stellar-xdr` `ScVal` bytes, flags exact intra-contract same-domain byte collisions (zero cross-contract false positives), and supports `--format json|markdown|sarif` and `--out <file>`.
-- **Storage Footprint & Hazard Linter (`footprint`)**: Estimates serialized key byte footprint and Soroban rent stroops (`StorageAnalyzer`) and flags oversized instance keys and core-state temporary-storage eviction hazards (`KeyRulesEngine`).
-- **WASM Custom Section Inspector (`wasm`)**: Parses compiled `.wasm` binaries via `wasmparser` to verify `contractspecv0` and `contractmetav0` custom sections.
-
-See [docs/STORAGE_ISOLATION_MODEL.md](docs/STORAGE_ISOLATION_MODEL.md) for the exact Soroban storage isolation model.
-
-## Build & Run
-
-Requires Rust 1.85+.
-
-```bash
-# Scan a Soroban contract file or workspace directory for intra-contract XDR key collisions
-cargo run -- scan path/to/contracts --domain persistent --format sarif --out keyscope.sarif.json
-
-# Estimate storage footprint, rent stroops, and lint for temporary-storage / instance-size hazards
-cargo run -- footprint path/to/contracts --domain persistent --rent-ledgers 100000 --format markdown
-
-# Inspect a compiled Soroban .wasm binary for contractspecv0 / contractmetav0 sections
-cargo run -- wasm path/to/contract.wasm --format json
+```sh
+cargo build --locked
+target/debug/soroban-keyscope analyze tests/fixtures/workspace --format text
+target/debug/soroban-keyscope sidecar tests/fixtures/workspace \
+  --contract 'vault[vault]@vault/Cargo.toml::Vault' --out vault.storage.json
+target/debug/soroban-keyscope validate vault.storage.json
 ```
 
-## Verification
+The vault sidecar has four entries. `Config` appears in Instance and Persistent storage, `STATE` in Instance storage, and `Owner(Address, Symbol)` in Temporary storage. See the [fixture](tests/fixtures/workspace) and the [assertions](tests/behavior.rs).
 
-Run the single-command reviewer verification script:
+To install the binary on your PATH, run `cargo install --locked --path .`. An installed binary also needs Cargo to discover workspace members and library targets.
 
-```bash
-./scripts/verify-all.sh
-```
+## Commands
 
-Or run Cargo directly:
+| Command | Purpose |
+|---|---|
+| `analyze <dir-or-manifest> [--format json\|text]` | Report contract IDs, source locations, access sites, patterns and diagnostics. JSON is the default. |
+| `sidecar <dir-or-manifest> --contract <id> [--out <new-file>]` | Generate a sidecar for an ID from `analyze`. With no output path, write to stdout. |
+| `validate <sidecar.json>` | Check the sidecar against Sorobase's parser and linter. |
+| `--help` or `--version` | Show usage or version. |
 
-```bash
-cargo test
-```
+Exit code 0 means the command completed within its supported scope. Code 1 means partial analysis, an unexportable contract, or invalid schema. Code 2 means an input, usage, or I/O error. An existing output file is preserved.
 
-## License
+The analyzer handles common direct calls on a typed SDK `Env`, ordinary module trees, and statically named helper calls. Feature-dependent code, macro expansions, indirect call dispatch and dependency implementations require further inspection. A typed key pattern can represent a family of keys. See [known limitations](docs/KNOWN_LIMITATIONS.md) and [contributing](CONTRIBUTING.md).
 
-Apache-2.0 OR MIT
+Licensed under [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT).

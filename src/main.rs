@@ -1,443 +1,174 @@
-use serde::Serialize;
-use soroban_keyscope::{
-    ExtractedContractSchema, FootprintSummary, KeyRulesEngine, RustAstExtractor, StorageAnalyzer,
-    StorageDomain, WasmInspector, XdrCollisionFinding, XdrKeyEncoder,
+use soroban_keyscope::{analyze, validate_sidecar, Report};
+use std::{
+    env,
+    ffi::OsString,
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
+    process::ExitCode,
 };
-use std::env;
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
-#[derive(Debug, Serialize)]
-struct ScanOutput {
-    target_path: String,
-    domain: StorageDomain,
-    files_scanned: usize,
-    schemas: Vec<ExtractedContractSchema>,
-    collisions: Vec<XdrCollisionFinding>,
-}
+const USAGE: &str = "Usage:
+  soroban-keyscope analyze <workspace-dir|Cargo.toml> [--format json|text]
+  soroban-keyscope sidecar <workspace-dir|Cargo.toml> --contract <id> [--out <new-file>]
+  soroban-keyscope validate <sidecar.json>
 
-#[derive(Debug, Serialize)]
-struct FootprintCliReport {
-    target_path: String,
-    domain: StorageDomain,
-    files_scanned: usize,
-    summary: FootprintSummary,
-    estimated_rent_stroops: u64,
-    rent_ledgers: u32,
-    lint_warnings: Vec<String>,
-}
+Exit codes: 0 completed, 1 incomplete analysis or invalid sidecar, 2 input or usage error";
 
-fn print_usage() {
-    eprintln!(
-        "Usage: soroban-keyscope <command> [options]
-
-Commands:
-  scan <path.rs|dir> [--domain persistent|temporary|instance] [--format json|markdown]
-      Scan Soroban Rust contract source(s) via syn AST and stellar-xdr ScVal encoding for intra-contract key collisions.
-  footprint <path.rs|dir> [--domain persistent|temporary|instance] [--max-instance-bytes N] [--rent-ledgers N] [--format json|markdown]
-      Estimate Soroban storage footprint, rent stroops, and lint for instance-size and temporary-storage hazards.
-  wasm <file.wasm> [--format json|markdown]
-      Inspect a compiled Soroban .wasm binary for contractspecv0 and contractmetav0 custom sections.
-"
-    );
-}
-
-fn collect_rs_files(path: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
-    if path.is_file() {
-        if path.extension().and_then(|s| s.to_str()) == Some("rs") {
-            out.push(path.to_path_buf());
-        }
-        return Ok(());
+fn write_report(report: &Report, format: &str) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    if format == "json" {
+        serde_json::to_writer_pretty(&mut out, report)?;
+        return writeln!(out);
     }
-    if path.is_dir() {
-        let entries = fs::read_dir(path)
-            .map_err(|e| format!("failed to read directory {}: {e}", path.display()))?;
-        for entry in entries {
-            let entry = entry.map_err(|e| format!("dir entry error: {e}"))?;
-            let p = entry.path();
-            if p.is_dir() {
-                let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-                if name == "target" || name == ".git" || name == "node_modules" {
-                    continue;
-                }
-                collect_rs_files(&p, out)?;
-            } else if p.extension().and_then(|s| s.to_str()) == Some("rs") {
-                out.push(p);
+    writeln!(out, "Workspace {}", report.workspace)?;
+    writeln!(
+        out,
+        "Analyzed {} source files across {} contracts",
+        report.files_analyzed.len(),
+        report.contracts.len()
+    )?;
+    for contract in &report.contracts {
+        writeln!(out, "{}", contract.id)?;
+        for access in &contract.accesses {
+            let key = access.key.as_ref().map_or("unresolved", |key| &key.name);
+            let value = access.value_type.as_deref().unwrap_or("unknown");
+            writeln!(
+                out,
+                "  {}:{}:{} {} {} {} ({value})",
+                access.location.file,
+                access.location.line,
+                access.location.column,
+                access.domain,
+                access.operation,
+                key
+            )?;
+        }
+    }
+    for diagnostic in &report.diagnostics {
+        let location = &diagnostic.location;
+        writeln!(
+            out,
+            "{}:{}:{} [{}] {}",
+            location.file, location.line, location.column, diagnostic.code, diagnostic.message
+        )?;
+    }
+    Ok(())
+}
+
+fn run(mut args: impl Iterator<Item = OsString>) -> Result<u8, String> {
+    let command = args.next().unwrap_or_else(|| "--help".into());
+    if command == "--help" || command == "-h" {
+        println!("{USAGE}");
+        return Ok(0);
+    }
+    if command == "--version" {
+        println!("soroban-keyscope {}", env!("CARGO_PKG_VERSION"));
+        return Ok(0);
+    }
+
+    let path = PathBuf::from(args.next().ok_or("expected a path")?);
+    if command == "validate" {
+        if args.next().is_some() {
+            return Err("validate takes exactly one sidecar path".into());
+        }
+        let data =
+            fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        return match validate_sidecar(&data) {
+            Ok(()) => {
+                println!("Valid storage-schema v0 sidecar");
+                Ok(0)
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                Ok(1)
+            }
+        };
+    }
+
+    let mut format = None;
+    let mut id = None;
+    let mut output = None;
+    while let Some(option) = args.next() {
+        let value = args
+            .next()
+            .ok_or_else(|| format!("{} requires a value", option.to_string_lossy()))?;
+        match option.to_str() {
+            Some("--format") if command == "analyze" && format.is_none() => {
+                format = value.into_string().ok()
+            }
+            Some("--contract") if command == "sidecar" && id.is_none() => {
+                id = value.into_string().ok()
+            }
+            Some("--out") if command == "sidecar" && output.is_none() => {
+                output = Some(PathBuf::from(value))
+            }
+            _ => {
+                return Err(format!(
+                    "unexpected or repeated option {}",
+                    option.to_string_lossy()
+                ))
             }
         }
-        return Ok(());
     }
-    Err(format!("path does not exist: {}", path.display()))
+
+    if command == "analyze" {
+        let format = format.as_deref().unwrap_or("json");
+        if !matches!(format, "json" | "text") {
+            return Err("expected --format json or text".into());
+        }
+        let report = analyze(&path)?;
+        write_report(&report, format).map_err(|error| error.to_string())?;
+        return Ok(u8::from(report.is_partial()));
+    }
+    if command == "sidecar" {
+        let id = id.ok_or("sidecar requires --contract <id> from analyze")?;
+        let report = analyze(&path)?;
+        match report.sidecar(&id) {
+            Ok(schema) => {
+                let mut data =
+                    serde_json::to_vec_pretty(&schema).map_err(|error| error.to_string())?;
+                data.push(b'\n');
+                if let Some(output) = output {
+                    write_new_file(&output, &data)?;
+                } else {
+                    io::stdout()
+                        .lock()
+                        .write_all(&data)
+                        .map_err(|error| error.to_string())?;
+                }
+                return Ok(0);
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                return Ok(1);
+            }
+        }
+    }
+    Err(format!("unknown command {}", command.to_string_lossy()))
 }
 
-fn parse_domain(s: &str) -> Result<StorageDomain, String> {
-    match s.to_ascii_lowercase().as_str() {
-        "persistent" => Ok(StorageDomain::Persistent),
-        "temporary" => Ok(StorageDomain::Temporary),
-        "instance" => Ok(StorageDomain::Instance),
-        other => Err(format!(
-            "unsupported domain '{other}' (expected persistent, temporary, or instance)"
-        )),
-    }
+fn write_new_file(path: &Path, data: &[u8]) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .filter(|directory| !directory.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut temporary =
+        tempfile::NamedTempFile::new_in(parent).map_err(|error| error.to_string())?;
+    temporary
+        .write_all(data)
+        .map_err(|error| error.to_string())?;
+    temporary
+        .persist_noclobber(path)
+        .map_err(|error| format!("{}: {}", path.display(), error.error))?;
+    Ok(())
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = env::args().skip(1).collect();
-    if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
-        print_usage();
-        return ExitCode::SUCCESS;
-    }
-
-    match args[0].as_str() {
-        "scan" => {
-            if args.len() < 2 {
-                eprintln!("error: scan requires <path.rs|dir>");
-                return ExitCode::from(2);
-            }
-            let target = Path::new(&args[1]);
-            let mut domain = StorageDomain::Persistent;
-            let mut format = "json";
-            let mut out_path: Option<&str> = None;
-            let mut i = 2;
-            while i < args.len() {
-                match args[i].as_str() {
-                    "--domain" => {
-                        if i + 1 >= args.len() {
-                            eprintln!("error: --domain requires a value");
-                            return ExitCode::from(2);
-                        }
-                        match parse_domain(&args[i + 1]) {
-                            Ok(d) => domain = d,
-                            Err(e) => {
-                                eprintln!("error: {e}");
-                                return ExitCode::from(2);
-                            }
-                        }
-                        i += 2;
-                    }
-                    "--format" => {
-                        if i + 1 >= args.len() {
-                            eprintln!("error: --format requires a value (json, markdown, or sarif)");
-                            return ExitCode::from(2);
-                        }
-                        format = args[i + 1].as_str();
-                        i += 2;
-                    }
-                    "--out" => {
-                        if i + 1 >= args.len() {
-                            eprintln!("error: --out requires a file path");
-                            return ExitCode::from(2);
-                        }
-                        out_path = Some(args[i + 1].as_str());
-                        i += 2;
-                    }
-                    other => {
-                        eprintln!("error: unexpected option '{other}'");
-                        return ExitCode::from(2);
-                    }
-                }
-            }
-            if format != "json" && format != "markdown" && format != "sarif" {
-                eprintln!("error: unsupported format '{format}' (expected json, markdown, or sarif)");
-                return ExitCode::from(2);
-            }
-
-            let mut rs_files = Vec::new();
-            if let Err(e) = collect_rs_files(target, &mut rs_files) {
-                eprintln!("error: {e}");
-                return ExitCode::from(2);
-            }
-            rs_files.sort();
-
-            let mut schemas = Vec::new();
-            let mut all_defs = Vec::new();
-            for file in &rs_files {
-                let src = match fs::read_to_string(file) {
-                    Ok(s) => s,
-                    Err(e) => {
-                        eprintln!("error: failed to read {}: {e}", file.display());
-                        return ExitCode::from(2);
-                    }
-                };
-                let contract_label = file
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("contract")
-                    .to_string();
-                let contract_id = format!("{} ({})", contract_label, file.display());
-                match RustAstExtractor::extract_from_source(&contract_id, &src) {
-                    Ok(schema) => {
-                        all_defs.extend(RustAstExtractor::to_key_definitions(&schema, domain));
-                        schemas.push(schema);
-                    }
-                    Err(e) => {
-                        eprintln!("error: failed to parse {}: {e}", file.display());
-                        return ExitCode::from(2);
-                    }
-                }
-            }
-
-            let collisions = match XdrKeyEncoder::detect_intra_contract_xdr_collisions(&all_defs) {
-                Ok(c) => c,
-                Err(e) => {
-                    eprintln!("error: XDR collision analysis failed: {e}");
-                    return ExitCode::from(2);
-                }
-            };
-
-            let rendered = if format == "markdown" {
-                XdrKeyEncoder::format_collisions_markdown(&collisions)
-            } else if format == "sarif" {
-                let results: Vec<serde_json::Value> = collisions
-                    .iter()
-                    .map(|c| {
-                        serde_json::json!({
-                            "ruleId": "KEYSCOPE-XDR-COLLISION",
-                            "level": "error",
-                            "message": {
-                                "text": format!(
-                                    "Intra-contract XDR ScVal collision in {} ({:?}): {} share XDR {}",
-                                    c.contract,
-                                    c.domain,
-                                    c.colliding_descriptions.join(", "),
-                                    c.xdr_hex
-                                )
-                            }
-                        })
-                    })
-                    .collect();
-                let sarif = serde_json::json!({
-                    "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
-                    "version": "2.1.0",
-                    "runs": [{
-                        "tool": { "driver": { "name": "soroban-keyscope", "version": env!("CARGO_PKG_VERSION") } },
-                        "results": results
-                    }]
-                });
-                serde_json::to_string_pretty(&sarif).unwrap_or_default()
-            } else {
-                let out = ScanOutput {
-                    target_path: target.display().to_string(),
-                    domain,
-                    files_scanned: rs_files.len(),
-                    schemas,
-                    collisions: collisions.clone(),
-                };
-                serde_json::to_string_pretty(&out).unwrap_or_default()
-            };
-            if let Some(p) = out_path {
-                if let Err(e) = fs::write(p, format!("{rendered}\n")) {
-                    eprintln!("error: failed to write report to {p}: {e}");
-                    return ExitCode::from(2);
-                }
-            }
-            println!("{rendered}");
-
-            if collisions.is_empty() {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::from(1)
-            }
-        }
-        "footprint" => {
-            if args.len() < 2 {
-                eprintln!("error: footprint requires <path.rs|dir>");
-                return ExitCode::from(2);
-            }
-            let target = Path::new(&args[1]);
-            let mut domain = StorageDomain::Persistent;
-            let mut max_instance_bytes: usize = 64;
-            let mut rent_ledgers: u32 = 100_000;
-            let mut format = "json";
-            let mut i = 2;
-            while i < args.len() {
-                match args[i].as_str() {
-                    "--domain" => {
-                        if i + 1 >= args.len() {
-                            eprintln!("error: --domain requires a value");
-                            return ExitCode::from(2);
-                        }
-                        match parse_domain(&args[i + 1]) {
-                            Ok(d) => domain = d,
-                            Err(e) => {
-                                eprintln!("error: {e}");
-                                return ExitCode::from(2);
-                            }
-                        }
-                        i += 2;
-                    }
-                    "--max-instance-bytes" => {
-                        if i + 1 >= args.len() {
-                            eprintln!("error: --max-instance-bytes requires an integer");
-                            return ExitCode::from(2);
-                        }
-                        match args[i + 1].parse::<usize>() {
-                            Ok(n) => max_instance_bytes = n,
-                            Err(_) => {
-                                eprintln!("error: invalid --max-instance-bytes");
-                                return ExitCode::from(2);
-                            }
-                        }
-                        i += 2;
-                    }
-                    "--rent-ledgers" => {
-                        if i + 1 >= args.len() {
-                            eprintln!("error: --rent-ledgers requires an integer");
-                            return ExitCode::from(2);
-                        }
-                        match args[i + 1].parse::<u32>() {
-                            Ok(n) => rent_ledgers = n,
-                            Err(_) => {
-                                eprintln!("error: invalid --rent-ledgers");
-                                return ExitCode::from(2);
-                            }
-                        }
-                        i += 2;
-                    }
-                    "--format" => {
-                        if i + 1 >= args.len() {
-                            eprintln!("error: --format requires a value");
-                            return ExitCode::from(2);
-                        }
-                        format = args[i + 1].as_str();
-                        i += 2;
-                    }
-                    other => {
-                        eprintln!("error: unexpected option '{other}'");
-                        return ExitCode::from(2);
-                    }
-                }
-            }
-
-            let mut rs_files = Vec::new();
-            if let Err(e) = collect_rs_files(target, &mut rs_files) {
-                eprintln!("error: {e}");
-                return ExitCode::from(2);
-            }
-            rs_files.sort();
-
-            let mut all_defs = Vec::new();
-            for file in &rs_files {
-                let src = match fs::read_to_string(file) {
-                    Ok(s) => s,
-                    Err(e) => {
-                        eprintln!("error: failed to read {}: {e}", file.display());
-                        return ExitCode::from(2);
-                    }
-                };
-                let label = file
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("contract");
-                match RustAstExtractor::extract_from_source(label, &src) {
-                    Ok(schema) => {
-                        all_defs.extend(RustAstExtractor::to_key_definitions(&schema, domain));
-                    }
-                    Err(e) => {
-                        eprintln!("error: failed to parse {}: {e}", file.display());
-                        return ExitCode::from(2);
-                    }
-                }
-            }
-
-            let summary = StorageAnalyzer::summarize(&all_defs);
-            let is_persistent = domain != StorageDomain::Temporary;
-            let estimated_rent_stroops =
-                StorageAnalyzer::estimate_rent_stroops(summary.total_bytes, rent_ledgers, is_persistent);
-            let mut lint_warnings =
-                KeyRulesEngine::lint_instance_storage_keys(&all_defs, max_instance_bytes);
-            lint_warnings.extend(KeyRulesEngine::lint_temporary_storage_hazards(&all_defs));
-
-            let report = FootprintCliReport {
-                target_path: target.display().to_string(),
-                domain,
-                files_scanned: rs_files.len(),
-                summary,
-                estimated_rent_stroops,
-                rent_ledgers,
-                lint_warnings,
-            };
-
-            if format == "markdown" {
-                println!(
-                    "# Soroban Storage Footprint Report\n\n- **Files Scanned:** {}\n- **Total Keys:** {}\n- **Total Bytes:** {}\n- **Estimated Rent ({} ledgers):** {} stroops\n- **Lint Warnings:** {}\n",
-                    report.files_scanned,
-                    report.summary.total_keys,
-                    report.summary.total_bytes,
-                    report.rent_ledgers,
-                    report.estimated_rent_stroops,
-                    if report.lint_warnings.is_empty() {
-                        "none".to_string()
-                    } else {
-                        report.lint_warnings.join("; ")
-                    }
-                );
-            } else {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&report).unwrap_or_default()
-                );
-            }
-
-            if report.lint_warnings.is_empty() {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::from(1)
-            }
-        }
-        "wasm" => {
-            if args.len() < 2 {
-                eprintln!("error: wasm requires <file.wasm>");
-                return ExitCode::from(2);
-            }
-            let wasm_path = Path::new(&args[1]);
-            let mut format = "json";
-            let mut i = 2;
-            while i < args.len() {
-                match args[i].as_str() {
-                    "--format" => {
-                        if i + 1 >= args.len() {
-                            eprintln!("error: --format requires a value");
-                            return ExitCode::from(2);
-                        }
-                        format = args[i + 1].as_str();
-                        i += 2;
-                    }
-                    other => {
-                        eprintln!("error: unexpected option '{other}'");
-                        return ExitCode::from(2);
-                    }
-                }
-            }
-            let bytes = match fs::read(wasm_path) {
-                Ok(b) => b,
-                Err(e) => {
-                    eprintln!("error: failed to read {}: {e}", wasm_path.display());
-                    return ExitCode::from(2);
-                }
-            };
-            match WasmInspector::inspect_wasm_bytes(&bytes) {
-                Ok(summary) => {
-                    if format == "markdown" {
-                        println!("{}", WasmInspector::format_summary_markdown(&summary));
-                    } else {
-                        println!(
-                            "{}",
-                            serde_json::to_string_pretty(&summary).unwrap_or_default()
-                        );
-                    }
-                    ExitCode::SUCCESS
-                }
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    ExitCode::from(2)
-                }
-            }
-        }
-        other => {
-            eprintln!("error: unknown command '{other}'");
-            print_usage();
+    match run(env::args_os().skip(1)) {
+        Ok(code) => ExitCode::from(code),
+        Err(error) => {
+            eprintln!("error: {error}");
             ExitCode::from(2)
         }
     }
