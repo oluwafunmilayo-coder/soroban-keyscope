@@ -1,0 +1,57 @@
+{
+  "contracts": [
+    {
+      "accesses": [
+        {
+          "domain": "instance",
+          "key": {
+            "confidence": "exact",
+            "name": "COUNTER",
+            "pattern": {
+              "symbol": "COUNTER"
+            },
+            "xdr_hex": "0000000f00000007434f554e54455200"
+          },
+          "location": {
+            "column": 55,
+            "file": "src/lib.rs",
+            "line": 14
+          },
+          "operation": "get",
+          "value_type": null
+        },
+        {
+          "domain": "instance",
+          "key": {
+            "confidence": "exact",
+            "name": "COUNTER",
+            "pattern": {
+              "symbol": "COUNTER"
+            },
+            "xdr_hex": "0000000f00000007434f554e54455200"
+          },
+          "location": {
+            "column": 34,
+            "file": "src/lib.rs",
+            "line": 21
+          },
+          "operation": "set",
+          "value_type": "u32"
+        }
+      ],
+      "declaration": {
+        "column": 12,
+        "file": "src/lib.rs",
+        "line": 7
+      },
+      "id": "soroban-increment-contract[soroban_increment_contract]@Cargo.toml::IncrementContract"
+    }
+  ],
+  "diagnostics": [],
+  "files_analyzed": [
+    "src/lib.rs"
+  ],
+  "partial": false,
+  "report_version": 1,
+  "workspace": "increment"
+}

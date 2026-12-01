@@ -1,0 +1,38 @@
+{
+  "keys": [
+    {
+      "durability": "instance",
+      "key": {
+        "tagged": {
+          "fields": [],
+          "tag": "MyKey"
+        }
+      },
+      "name": "instance:DataKey::MyKey",
+      "value": "i32"
+    },
+    {
+      "durability": "persistent",
+      "key": {
+        "tagged": {
+          "fields": [],
+          "tag": "MyKey"
+        }
+      },
+      "name": "persistent:DataKey::MyKey",
+      "value": "i32"
+    },
+    {
+      "durability": "temporary",
+      "key": {
+        "tagged": {
+          "fields": [],
+          "tag": "MyKey"
+        }
+      },
+      "name": "temporary:DataKey::MyKey",
+      "value": "i32"
+    }
+  ],
+  "storage_schema": 0
+}

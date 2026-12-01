@@ -31,6 +31,6 @@ To install the binary on your PATH, run `cargo install --locked --path .`. An in
 
 Exit code 0 means the command completed within its supported scope. Code 1 means partial analysis, an unexportable contract, or invalid schema. Code 2 means an input, usage, or I/O error. An existing output file is preserved.
 
-The analyzer handles common direct calls on a typed SDK `Env`, ordinary module trees, and statically named helper calls. Feature-dependent code, macro expansions, indirect call dispatch and dependency implementations require further inspection. A typed key pattern can represent a family of keys. See [known limitations](docs/KNOWN_LIMITATIONS.md) and [contributing](CONTRIBUTING.md).
+The analyzer handles common direct calls on a typed SDK `Env`, ordinary module trees, and statically named helper calls. Feature-dependent code, macro expansions, indirect call dispatch and dependency implementations require further inspection. A typed key pattern can represent a family of keys. See [verification evidence](docs/EVIDENCE.md), [known limitations](docs/KNOWN_LIMITATIONS.md), and the [architecture](docs/architecture.md).
 
 Licensed under [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT).

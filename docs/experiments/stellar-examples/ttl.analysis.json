@@ -1,0 +1,126 @@
+{
+  "contracts": [
+    {
+      "accesses": [
+        {
+          "domain": "persistent",
+          "key": {
+            "confidence": "exact",
+            "name": "DataKey::MyKey",
+            "pattern": {
+              "tagged": {
+                "fields": [],
+                "tag": "MyKey"
+              }
+            },
+            "xdr_hex": "0000001000000001000000010000000f000000054d794b6579000000"
+          },
+          "location": {
+            "column": 36,
+            "file": "src/lib.rs",
+            "line": 19
+          },
+          "operation": "set",
+          "value_type": "i32"
+        },
+        {
+          "domain": "instance",
+          "key": {
+            "confidence": "exact",
+            "name": "DataKey::MyKey",
+            "pattern": {
+              "tagged": {
+                "fields": [],
+                "tag": "MyKey"
+              }
+            },
+            "xdr_hex": "0000001000000001000000010000000f000000054d794b6579000000"
+          },
+          "location": {
+            "column": 34,
+            "file": "src/lib.rs",
+            "line": 20
+          },
+          "operation": "set",
+          "value_type": "i32"
+        },
+        {
+          "domain": "temporary",
+          "key": {
+            "confidence": "exact",
+            "name": "DataKey::MyKey",
+            "pattern": {
+              "tagged": {
+                "fields": [],
+                "tag": "MyKey"
+              }
+            },
+            "xdr_hex": "0000001000000001000000010000000f000000054d794b6579000000"
+          },
+          "location": {
+            "column": 35,
+            "file": "src/lib.rs",
+            "line": 21
+          },
+          "operation": "set",
+          "value_type": "i32"
+        },
+        {
+          "domain": "persistent",
+          "key": {
+            "confidence": "exact",
+            "name": "DataKey::MyKey",
+            "pattern": {
+              "tagged": {
+                "fields": [],
+                "tag": "MyKey"
+              }
+            },
+            "xdr_hex": "0000001000000001000000010000000f000000054d794b6579000000"
+          },
+          "location": {
+            "column": 14,
+            "file": "src/lib.rs",
+            "line": 29
+          },
+          "operation": "extend_ttl",
+          "value_type": null
+        },
+        {
+          "domain": "temporary",
+          "key": {
+            "confidence": "exact",
+            "name": "DataKey::MyKey",
+            "pattern": {
+              "tagged": {
+                "fields": [],
+                "tag": "MyKey"
+              }
+            },
+            "xdr_hex": "0000001000000001000000010000000f000000054d794b6579000000"
+          },
+          "location": {
+            "column": 14,
+            "file": "src/lib.rs",
+            "line": 43
+          },
+          "operation": "extend_ttl",
+          "value_type": null
+        }
+      ],
+      "declaration": {
+        "column": 12,
+        "file": "src/lib.rs",
+        "line": 13
+      },
+      "id": "soroban-ttl-example[soroban_ttl_example]@Cargo.toml::TtlContract"
+    }
+  ],
+  "diagnostics": [],
+  "files_analyzed": [
+    "src/lib.rs"
+  ],
+  "partial": false,
+  "report_version": 1,
+  "workspace": "ttl"
+}

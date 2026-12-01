@@ -1,0 +1,312 @@
+{
+  "contracts": [
+    {
+      "accesses": [
+        {
+          "domain": "instance",
+          "key": {
+            "confidence": "exact",
+            "name": "storage_types::DataKey::Admin",
+            "pattern": {
+              "tagged": {
+                "fields": [],
+                "tag": "Admin"
+              }
+            },
+            "xdr_hex": "0000001000000001000000010000000f0000000541646d696e000000"
+          },
+          "location": {
+            "column": 28,
+            "file": "src/admin.rs",
+            "line": 7
+          },
+          "operation": "get",
+          "value_type": null
+        },
+        {
+          "domain": "instance",
+          "key": {
+            "confidence": "exact",
+            "name": "storage_types::DataKey::Admin",
+            "pattern": {
+              "tagged": {
+                "fields": [],
+                "tag": "Admin"
+              }
+            },
+            "xdr_hex": "0000001000000001000000010000000f0000000541646d696e000000"
+          },
+          "location": {
+            "column": 28,
+            "file": "src/admin.rs",
+            "line": 12
+          },
+          "operation": "set",
+          "value_type": "Address"
+        },
+        {
+          "domain": "temporary",
+          "key": null,
+          "location": {
+            "column": 54,
+            "file": "src/allowance.rs",
+            "line": 6
+          },
+          "operation": "get",
+          "value_type": null
+        },
+        {
+          "domain": "temporary",
+          "key": null,
+          "location": {
+            "column": 29,
+            "file": "src/allowance.rs",
+            "line": 40
+          },
+          "operation": "set",
+          "value_type": null
+        },
+        {
+          "domain": "temporary",
+          "key": null,
+          "location": {
+            "column": 33,
+            "file": "src/allowance.rs",
+            "line": 47
+          },
+          "operation": "extend_ttl",
+          "value_type": null
+        },
+        {
+          "domain": "persistent",
+          "key": {
+            "confidence": "typed_pattern",
+            "name": "storage_types::DataKey::Balance",
+            "pattern": {
+              "tagged": {
+                "fields": [
+                  "Address"
+                ],
+                "tag": "Balance"
+              }
+            },
+            "xdr_hex": null
+          },
+          "location": {
+            "column": 53,
+            "file": "src/balance.rs",
+            "line": 6
+          },
+          "operation": "get",
+          "value_type": "i128"
+        },
+        {
+          "domain": "persistent",
+          "key": {
+            "confidence": "typed_pattern",
+            "name": "storage_types::DataKey::Balance",
+            "pattern": {
+              "tagged": {
+                "fields": [
+                  "Address"
+                ],
+                "tag": "Balance"
+              }
+            },
+            "xdr_hex": null
+          },
+          "location": {
+            "column": 14,
+            "file": "src/balance.rs",
+            "line": 9
+          },
+          "operation": "extend_ttl",
+          "value_type": null
+        },
+        {
+          "domain": "persistent",
+          "key": {
+            "confidence": "typed_pattern",
+            "name": "storage_types::DataKey::Balance",
+            "pattern": {
+              "tagged": {
+                "fields": [
+                  "Address"
+                ],
+                "tag": "Balance"
+              }
+            },
+            "xdr_hex": null
+          },
+          "location": {
+            "column": 30,
+            "file": "src/balance.rs",
+            "line": 18
+          },
+          "operation": "set",
+          "value_type": "i128"
+        },
+        {
+          "domain": "persistent",
+          "key": {
+            "confidence": "typed_pattern",
+            "name": "storage_types::DataKey::Balance",
+            "pattern": {
+              "tagged": {
+                "fields": [
+                  "Address"
+                ],
+                "tag": "Balance"
+              }
+            },
+            "xdr_hex": null
+          },
+          "location": {
+            "column": 10,
+            "file": "src/balance.rs",
+            "line": 21
+          },
+          "operation": "extend_ttl",
+          "value_type": null
+        }
+      ],
+      "declaration": {
+        "column": 12,
+        "file": "src/contract.rs",
+        "line": 24
+      },
+      "id": "soroban-token-contract[soroban_token_contract]@Cargo.toml::contract::Token"
+    }
+  ],
+  "diagnostics": [
+    {
+      "code": "unresolved_key",
+      "location": {
+        "column": 54,
+        "file": "src/allowance.rs",
+        "line": 6
+      },
+      "message": "storage key expression is outside the supported static patterns"
+    },
+    {
+      "code": "expression_macro",
+      "location": {
+        "column": 9,
+        "file": "src/allowance.rs",
+        "line": 36
+      },
+      "message": "macro expansion was not analyzed"
+    },
+    {
+      "code": "unresolved_key",
+      "location": {
+        "column": 29,
+        "file": "src/allowance.rs",
+        "line": 40
+      },
+      "message": "storage key expression is outside the supported static patterns"
+    },
+    {
+      "code": "unresolved_value",
+      "location": {
+        "column": 29,
+        "file": "src/allowance.rs",
+        "line": 40
+      },
+      "message": "write value type could not be resolved"
+    },
+    {
+      "code": "unresolved_key",
+      "location": {
+        "column": 33,
+        "file": "src/allowance.rs",
+        "line": 47
+      },
+      "message": "storage key expression is outside the supported static patterns"
+    },
+    {
+      "code": "statement_macro",
+      "location": {
+        "column": 9,
+        "file": "src/allowance.rs",
+        "line": 54
+      },
+      "message": "macro expansion was not analyzed"
+    },
+    {
+      "code": "statement_macro",
+      "location": {
+        "column": 9,
+        "file": "src/balance.rs",
+        "line": 32
+      },
+      "message": "macro expansion was not analyzed"
+    },
+    {
+      "code": "expression_macro",
+      "location": {
+        "column": 9,
+        "file": "src/contract.rs",
+        "line": 19
+      },
+      "message": "macro expansion was not analyzed"
+    },
+    {
+      "code": "statement_macro",
+      "location": {
+        "column": 13,
+        "file": "src/contract.rs",
+        "line": 39
+      },
+      "message": "macro expansion was not analyzed"
+    },
+    {
+      "code": "unresolved_env_call",
+      "location": {
+        "column": 16,
+        "file": "src/metadata.rs",
+        "line": 5
+      },
+      "message": "call receiving SDK Env is outside the analyzed source call graph"
+    },
+    {
+      "code": "unresolved_env_call",
+      "location": {
+        "column": 16,
+        "file": "src/metadata.rs",
+        "line": 10
+      },
+      "message": "call receiving SDK Env is outside the analyzed source call graph"
+    },
+    {
+      "code": "unresolved_env_call",
+      "location": {
+        "column": 16,
+        "file": "src/metadata.rs",
+        "line": 15
+      },
+      "message": "call receiving SDK Env is outside the analyzed source call graph"
+    },
+    {
+      "code": "unresolved_env_call",
+      "location": {
+        "column": 16,
+        "file": "src/metadata.rs",
+        "line": 20
+      },
+      "message": "call receiving SDK Env is outside the analyzed source call graph"
+    }
+  ],
+  "files_analyzed": [
+    "src/admin.rs",
+    "src/allowance.rs",
+    "src/balance.rs",
+    "src/contract.rs",
+    "src/lib.rs",
+    "src/metadata.rs",
+    "src/storage_types.rs"
+  ],
+  "partial": true,
+  "report_version": 1,
+  "workspace": "token"
+}

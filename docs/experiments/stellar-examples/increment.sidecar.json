@@ -1,0 +1,13 @@
+{
+  "keys": [
+    {
+      "durability": "instance",
+      "key": {
+        "symbol": "COUNTER"
+      },
+      "name": "COUNTER",
+      "value": "u32"
+    }
+  ],
+  "storage_schema": 0
+}

@@ -34,6 +34,38 @@ fn named(module: &Module, ident: &Ident) -> Name {
     name
 }
 
+fn has_unknown_attribute(module: &Module, attrs: &[Attribute]) -> bool {
+    attrs.iter().any(|attr| {
+        ![
+            "contract",
+            "contractimpl",
+            "contracttype",
+            "contracterror",
+            "contractevent",
+        ]
+        .iter()
+        .any(|name| module.sdk(attr.path(), name))
+            && ![
+                "doc",
+                "derive",
+                "repr",
+                "allow",
+                "deny",
+                "warn",
+                "forbid",
+                "inline",
+                "must_use",
+                "deprecated",
+                "non_exhaustive",
+                "cold",
+                "test",
+                "should_panic",
+            ]
+            .iter()
+            .any(|name| attr.path().is_ident(name))
+    })
+}
+
 pub(crate) fn analyze_target(sources: &Sources<'_>, prefix: &str, report: &mut Report) {
     let mut index = Index {
         sources,
@@ -65,35 +97,7 @@ pub(crate) fn analyze_target(sources: &Sources<'_>, prefix: &str, report: &mut R
                 }
                 continue;
             }
-            if attrs.iter().any(|attr| {
-                ![
-                    "contract",
-                    "contractimpl",
-                    "contracttype",
-                    "contracterror",
-                    "contractevent",
-                ]
-                .iter()
-                .any(|name| module.sdk(attr.path(), name))
-                    && ![
-                        "doc",
-                        "derive",
-                        "repr",
-                        "allow",
-                        "deny",
-                        "warn",
-                        "forbid",
-                        "inline",
-                        "must_use",
-                        "deprecated",
-                        "non_exhaustive",
-                        "cold",
-                        "test",
-                        "should_panic",
-                    ]
-                    .iter()
-                    .any(|name| attr.path().is_ident(name))
-            }) {
+            if has_unknown_attribute(module, attrs) {
                 report.diagnostics.push(index.note(
                     module,
                     item.span(),
@@ -150,6 +154,15 @@ pub(crate) fn analyze_target(sources: &Sources<'_>, prefix: &str, report: &mut R
                                     "method skipped because cfg was not evaluated",
                                 ));
                             }
+                            continue;
+                        }
+                        if has_unknown_attribute(module, &method.attrs) {
+                            report.diagnostics.push(index.note(
+                                module,
+                                method.span(),
+                                "method_attribute",
+                                "method attribute expansion was not analyzed",
+                            ));
                             continue;
                         }
                         // Plain trait impls can contain storage, but dispatch is outside this pass.

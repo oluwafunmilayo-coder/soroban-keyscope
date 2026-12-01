@@ -1,0 +1,49 @@
+{
+  "keys": [
+    {
+      "durability": "instance",
+      "key": {
+        "symbol": "STATE"
+      },
+      "name": "STATE",
+      "value": "u32"
+    },
+    {
+      "durability": "instance",
+      "key": {
+        "tagged": {
+          "fields": [],
+          "tag": "Config"
+        }
+      },
+      "name": "instance:keys::nested::Key::Config",
+      "value": "bool"
+    },
+    {
+      "durability": "persistent",
+      "key": {
+        "tagged": {
+          "fields": [],
+          "tag": "Config"
+        }
+      },
+      "name": "persistent:keys::nested::Key::Config",
+      "value": "bool"
+    },
+    {
+      "durability": "temporary",
+      "key": {
+        "tagged": {
+          "fields": [
+            "Address",
+            "Symbol"
+          ],
+          "tag": "Owner"
+        }
+      },
+      "name": "keys::nested::Key::Owner",
+      "value": "i128"
+    }
+  ],
+  "storage_schema": 0
+}

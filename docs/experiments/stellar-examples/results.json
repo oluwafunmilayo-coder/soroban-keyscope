@@ -1,0 +1,51 @@
+{
+  "results": {
+    "increment": {
+      "analyze_exit": 0,
+      "matched": [
+        [
+          "instance",
+          "{\"symbol\": \"COUNTER\"}",
+          "u32"
+        ]
+      ],
+      "missing": [],
+      "sidecar_exit": 0,
+      "snapshot": "increment/test_snapshots/test/test.1.json",
+      "unexpected": [],
+      "validate_exit": 0
+    },
+    "token": {
+      "analyze_exit": 1,
+      "diagnostics": 13,
+      "storage_accesses": 9,
+      "unresolved_keys": 3
+    },
+    "ttl": {
+      "analyze_exit": 0,
+      "matched": [
+        [
+          "instance",
+          "{\"vec\": [{\"symbol\": \"MyKey\"}]}",
+          "i32"
+        ],
+        [
+          "persistent",
+          "{\"vec\": [{\"symbol\": \"MyKey\"}]}",
+          "i32"
+        ],
+        [
+          "temporary",
+          "{\"vec\": [{\"symbol\": \"MyKey\"}]}",
+          "i32"
+        ]
+      ],
+      "missing": [],
+      "sidecar_exit": 0,
+      "snapshot": "ttl/test_snapshots/test/test_extend_ttl_behavior.1.json",
+      "unexpected": [],
+      "validate_exit": 0
+    }
+  },
+  "upstream": "a9a06d13ae5f3c479b045f64f909e54cb01aaa27"
+}

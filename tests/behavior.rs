@@ -356,3 +356,22 @@ impl Foo {
         .collect();
     assert_eq!(codes, ["unresolved_value", "closure_body"]);
 }
+
+#[test]
+fn attributes_that_can_rewrite_methods_make_analysis_partial() {
+    let path = single_package(
+        r#"
+use soroban_sdk::{contract, contractimpl, Env};
+#[contract]
+struct A;
+#[contractimpl]
+impl A {
+    #[access_gate]
+    pub fn gated(env: Env) { env.storage().instance().set(&true, &true); }
+}
+"#,
+    );
+    let report = output(cli(path.path(), "analyze", &[]), 1);
+    assert_eq!(report["diagnostics"][0]["code"], "method_attribute");
+    assert_eq!(report["contracts"][0]["accesses"], json!([]));
+}
