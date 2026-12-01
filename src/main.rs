@@ -98,6 +98,7 @@ fn main() -> ExitCode {
             let target = Path::new(&args[1]);
             let mut domain = StorageDomain::Persistent;
             let mut format = "json";
+            let mut out_path: Option<&str> = None;
             let mut i = 2;
             while i < args.len() {
                 match args[i].as_str() {
@@ -117,10 +118,18 @@ fn main() -> ExitCode {
                     }
                     "--format" => {
                         if i + 1 >= args.len() {
-                            eprintln!("error: --format requires a value (json or markdown)");
+                            eprintln!("error: --format requires a value (json, markdown, or sarif)");
                             return ExitCode::from(2);
                         }
                         format = args[i + 1].as_str();
+                        i += 2;
+                    }
+                    "--out" => {
+                        if i + 1 >= args.len() {
+                            eprintln!("error: --out requires a file path");
+                            return ExitCode::from(2);
+                        }
+                        out_path = Some(args[i + 1].as_str());
                         i += 2;
                     }
                     other => {
@@ -129,8 +138,8 @@ fn main() -> ExitCode {
                     }
                 }
             }
-            if format != "json" && format != "markdown" {
-                eprintln!("error: unsupported format '{format}' (expected json or markdown)");
+            if format != "json" && format != "markdown" && format != "sarif" {
+                eprintln!("error: unsupported format '{format}' (expected json, markdown, or sarif)");
                 return ExitCode::from(2);
             }
 
@@ -177,8 +186,36 @@ fn main() -> ExitCode {
                 }
             };
 
-            if format == "markdown" {
-                println!("{}", XdrKeyEncoder::format_collisions_markdown(&collisions));
+            let rendered = if format == "markdown" {
+                XdrKeyEncoder::format_collisions_markdown(&collisions)
+            } else if format == "sarif" {
+                let results: Vec<serde_json::Value> = collisions
+                    .iter()
+                    .map(|c| {
+                        serde_json::json!({
+                            "ruleId": "KEYSCOPE-XDR-COLLISION",
+                            "level": "error",
+                            "message": {
+                                "text": format!(
+                                    "Intra-contract XDR ScVal collision in {} ({:?}): {} share XDR {}",
+                                    c.contract,
+                                    c.domain,
+                                    c.colliding_descriptions.join(", "),
+                                    c.xdr_hex
+                                )
+                            }
+                        })
+                    })
+                    .collect();
+                let sarif = serde_json::json!({
+                    "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+                    "version": "2.1.0",
+                    "runs": [{
+                        "tool": { "driver": { "name": "soroban-keyscope", "version": env!("CARGO_PKG_VERSION") } },
+                        "results": results
+                    }]
+                });
+                serde_json::to_string_pretty(&sarif).unwrap_or_default()
             } else {
                 let out = ScanOutput {
                     target_path: target.display().to_string(),
@@ -187,11 +224,15 @@ fn main() -> ExitCode {
                     schemas,
                     collisions: collisions.clone(),
                 };
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&out).unwrap_or_default()
-                );
+                serde_json::to_string_pretty(&out).unwrap_or_default()
+            };
+            if let Some(p) = out_path {
+                if let Err(e) = fs::write(p, format!("{rendered}\n")) {
+                    eprintln!("error: failed to write report to {p}: {e}");
+                    return ExitCode::from(2);
+                }
             }
+            println!("{rendered}");
 
             if collisions.is_empty() {
                 ExitCode::SUCCESS

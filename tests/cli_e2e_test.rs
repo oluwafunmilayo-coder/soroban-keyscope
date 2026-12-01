@@ -135,3 +135,37 @@ fn cli_footprint_reports_rent_and_flags_temporary_storage_hazards() {
     let warn_json: serde_json::Value = serde_json::from_slice(&warn_out.stdout).unwrap();
     assert_eq!(warn_json["lint_warnings"].as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn cli_scan_sarif_and_out_file_export() {
+    let bin = env!("CARGO_BIN_EXE_soroban-keyscope");
+    let src_file = std::env::temp_dir().join("soroban_keyscope_sarif_src.rs");
+    let sarif_file = std::env::temp_dir().join("soroban_keyscope_scan.sarif.json");
+    let _ = fs::remove_file(&sarif_file);
+
+    fs::write(
+        &src_file,
+        "#[contracttype]\npub enum A { State }\n#[contracttype]\npub enum B { State }\n",
+    )
+    .unwrap();
+
+    let out = Command::new(bin)
+        .args([
+            "scan",
+            src_file.to_str().unwrap(),
+            "--format",
+            "sarif",
+            "--out",
+            sarif_file.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    let _ = fs::remove_file(&src_file);
+
+    assert_eq!(out.status.code(), Some(1));
+    let sarif: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&sarif_file).unwrap()).unwrap();
+    let _ = fs::remove_file(&sarif_file);
+    assert_eq!(sarif["version"], "2.1.0");
+    assert_eq!(sarif["runs"][0]["results"].as_array().unwrap().len(), 1);
+}
