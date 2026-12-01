@@ -433,12 +433,6 @@ impl<'a> Scanner<'a> {
             Expr::Unary(unary) if matches!(unary.op, UnOp::Neg(_)) => {
                 self.inferred_type(&unary.expr)
             }
-            Expr::MethodCall(call) if call.method == "unwrap_or" || call.method == "unwrap" => {
-                let Expr::MethodCall(get) = peel(&call.receiver) else {
-                    return None;
-                };
-                (get.method == "get").then(|| self.read_type(get)).flatten()
-            }
             other => self.exact(module, other, 0).and_then(|value| match value {
                 ScVal::Address(_) => Some("Address".into()),
                 ScVal::String(_) => Some("String".into()),
@@ -630,7 +624,7 @@ impl<'a> Scanner<'a> {
         let operation = call.method.to_string();
         if !matches!(
             operation.as_str(),
-            "set" | "get" | "try_get" | "has" | "remove" | "update" | "try_update" | "extend_ttl"
+            "set" | "get" | "has" | "remove" | "update" | "try_update" | "extend_ttl"
         ) {
             return;
         }
@@ -682,7 +676,7 @@ impl<'a> Scanner<'a> {
                     .nth(1)
                     .and_then(|expr| self.inferred_type(expr))
             }),
-            "get" | "try_get" | "update" | "try_update" => self.read_type(call),
+            "get" | "update" | "try_update" => self.read_type(call),
             _ => None,
         };
         if matches!(operation.as_str(), "set" | "update" | "try_update") && value_type.is_none() {
@@ -802,7 +796,25 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
         );
     }
 
+    fn visit_expr_closure(&mut self, closure: &'ast ExprClosure) {
+        self.note(
+            closure.span(),
+            "closure_body",
+            "closure execution is outside the static call graph",
+        );
+    }
+
     fn visit_expr_call(&mut self, call: &'ast ExprCall) {
+        if let Some(conditional) = condition(&call.attrs) {
+            if conditional {
+                self.note(
+                    call.span(),
+                    "conditional_expression",
+                    "call skipped because cfg was not evaluated",
+                );
+            }
+            return;
+        }
         if let Expr::Path(path) = peel(&call.func) {
             let shadowed = path
                 .path
@@ -830,6 +842,16 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
     }
 
     fn visit_expr_method_call(&mut self, call: &'ast ExprMethodCall) {
+        if let Some(conditional) = condition(&call.attrs) {
+            if conditional {
+                self.note(
+                    call.span(),
+                    "conditional_expression",
+                    "method call skipped because cfg was not evaluated",
+                );
+            }
+            return;
+        }
         self.storage(call);
         let position = call.method.span().start();
         if call.method == "storage"

@@ -117,6 +117,20 @@ fn sorobase_consumes_schema_and_builds_keys() {
     let schema = sidecar::parse(std::str::from_utf8(&result.stdout).unwrap()).unwrap();
     let keys = schema.keys;
     assert_eq!(keys.len(), 4);
+    assert_eq!(
+        keys.iter()
+            .map(|key| key.name.as_str())
+            .collect::<std::collections::BTreeSet<_>>(),
+        [
+            "STATE",
+            "instance:keys::nested::Key::Config",
+            "persistent:keys::nested::Key::Config",
+            "keys::nested::Key::Owner"
+        ]
+        .into_iter()
+        .collect()
+    );
+
     let temporary = keys.iter().find(|key| key.name.ends_with("Owner")).unwrap();
     let address = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD2KM";
     let key = ledger::build_key_val(temporary, &[address.into(), "TAG".into()]).unwrap();
@@ -306,4 +320,39 @@ struct Decoy;
     assert_eq!(report["contracts"], json!([]));
     assert_eq!(report["diagnostics"][0]["code"], "ambiguous_sdk_binding");
     assert_eq!(report["diagnostics"][1]["code"], "no_contracts");
+}
+
+#[test]
+fn does_not_infer_types_from_unrelated_getters_or_follow_uninvoked_closures() {
+    let path = single_package(
+        r#"
+use soroban_sdk::{contract, contractimpl, Env};
+#[contract]
+struct A;
+#[contractimpl]
+impl A {
+    pub fn write(env: Env) {
+        let unrelated = Foo;
+        let value = unrelated.get::<(), u32>().unwrap();
+        env.storage().instance().set(&true, &value);
+        let never_called = || env.storage().instance().set(&false, &true);
+    }
+}
+struct Foo;
+impl Foo {
+    fn get<K, V>(&self) -> Option<bool> { Some(true) }
+}
+"#,
+    );
+    let report = output(cli(path.path(), "analyze", &[]), 1);
+    let accesses = report["contracts"][0]["accesses"].as_array().unwrap();
+    assert_eq!(accesses.len(), 1);
+    assert!(accesses[0]["value_type"].is_null());
+    let codes: Vec<_> = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["code"].as_str().unwrap())
+        .collect();
+    assert_eq!(codes, ["unresolved_value", "closure_body"]);
 }

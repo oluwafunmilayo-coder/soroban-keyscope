@@ -93,11 +93,27 @@ impl Report {
             }
         }
 
+        let mut name_counts = BTreeMap::new();
+        for (key, _) in entries.values() {
+            *name_counts.entry(key.name.as_str()).or_insert(0usize) += 1;
+        }
+        let mut names = BTreeSet::new();
         let keys = entries.into_iter().map(|((domain, _), (key, types))| {
             if types.len() != 1 {
                 return Err(format!("{domain} key {} needs one consistent stored value type", key.name));
             }
-            Ok(json!({"name": key.name, "durability": domain, "key": key.pattern, "value": types.first()}))
+            let base = if name_counts[key.name.as_str()] == 1 {
+                key.name.clone()
+            } else {
+                format!("{domain}:{}", key.name)
+            };
+            let mut name = base.clone();
+            let mut suffix = 2;
+            while !names.insert(name.clone()) {
+                name = format!("{base}:{suffix}");
+                suffix += 1;
+            }
+            Ok(json!({"name": name, "durability": domain, "key": key.pattern, "value": types.first()}))
         }).collect::<Result<Vec<_>, String>>()?;
         let result = json!({"storage_schema": 0, "keys": keys});
         validate_sidecar(&result.to_string())?;
