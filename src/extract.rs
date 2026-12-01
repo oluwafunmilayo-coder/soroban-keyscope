@@ -194,6 +194,21 @@ pub(crate) fn analyze_target(sources: &Sources<'_>, prefix: &str, report: &mut R
         }
     }
 
+    for function in index.functions.values().filter(|function| function.entry) {
+        if function
+            .owner
+            .as_ref()
+            .is_none_or(|name| !index.contracts.contains_key(name))
+        {
+            report.diagnostics.push(index.note(
+                function.module,
+                function.signature.ident.span(),
+                "unresolved_contract",
+                "contractimpl target could not be matched to a contract declaration",
+            ));
+        }
+    }
+
     let bodies: BTreeMap<_, _> = index
         .functions
         .iter()
@@ -708,16 +723,16 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
         let locals = self.locals.clone();
         let exact_locals = self.exact_locals.clone();
         let key_locals = self.key_locals.clone();
-        // Block imports affect the whole block. The module resolver cannot safely resolve them.
+        // A nested item can shadow a module-level binding throughout this block.
         if block
             .stmts
             .iter()
-            .any(|statement| matches!(statement, Stmt::Item(Item::Use(_))))
+            .any(|statement| matches!(statement, Stmt::Item(_)))
         {
             self.note(
                 block.span(),
-                "block_import",
-                "block-scoped imports prevent reliable name resolution",
+                "block_item",
+                "block-scoped items prevent reliable name resolution",
             );
         } else {
             visit::visit_block(self, block);

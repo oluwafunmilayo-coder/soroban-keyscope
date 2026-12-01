@@ -151,6 +151,23 @@ pub fn analyze(path: &Path) -> Result<Report, String> {
             .manifest_path
             .strip_prefix(&workspace.root)
             .unwrap_or(&package.manifest_path);
+        if !package.has_sdk_dependency() {
+            continue;
+        }
+        if !package.has_supported_sdk_binding()
+            || sources.modules.contains_key(&vec!["soroban_sdk".into()])
+        {
+            report.diagnostics.push(Diagnostic::new(
+                Location {
+                    file: manifest.display().to_string(),
+                    line: 1,
+                    column: 1,
+                },
+                "ambiguous_sdk_binding",
+                "renamed, target-specific or shadowed Soroban SDK dependency cannot be resolved",
+            ));
+            continue;
+        }
         let prefix = format!("{}[{}]@{}", package.name, target.name, manifest.display());
         for module in sources.modules.values() {
             files.insert(
@@ -183,4 +200,17 @@ pub fn analyze(path: &Path) -> Result<Report, String> {
     }
     report.partial = !report.diagnostics.is_empty();
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_sidecar;
+
+    #[test]
+    fn sidecar_validation_rejects_undefined_value_types() {
+        let input = r#"{"storage_schema":0,"keys":[
+            {"name":"CONFIG","durability":"instance","key":{"symbol":"CONFIG"},"value":"MissingType"}
+        ]}"#;
+        assert!(validate_sidecar(input).unwrap_err().contains("MissingType"));
+    }
 }

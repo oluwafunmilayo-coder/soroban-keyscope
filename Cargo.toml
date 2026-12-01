@@ -2,7 +2,7 @@
 name = "soroban-keyscope"
 version = "0.2.0"
 edition = "2021"
-rust-version = "1.91"
+rust-version = "1.98"
 description = "Extract reviewable storage schemas from existing Soroban Rust workspaces"
 license = "Apache-2.0 OR MIT"
 repository = "https://github.com/oluwafunmilayo-coder/soroban-keyscope"

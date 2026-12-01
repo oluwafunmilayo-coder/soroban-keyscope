@@ -125,22 +125,37 @@ fn sorobase_consumes_schema_and_builds_keys() {
         json!({"vec":[{"symbol":"Owner"},{"address":address},{"symbol":"TAG"}]})
     );
 
+    let sdk_hex = |label: &str| {
+        include_str!("../docs/experiments/sdk-reference/xdr.txt")
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .find_map(|(name, hex)| (name == label).then_some(hex))
+            .unwrap()
+    };
     let unit = keys
         .iter()
         .find(|key| key.name.ends_with("Config"))
         .unwrap();
     let unit = ledger::build_key_val(unit, &[]).unwrap();
-    assert_eq!(
-        unit.to_xdr(Limits::none())
+    let encode = |value: &ScVal| {
+        value
+            .to_xdr(Limits::none())
             .unwrap()
             .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>(),
-        "0000001000000001000000010000000f00000006436f6e6669670000"
-    );
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    };
+    assert_eq!(encode(&unit), sdk_hex("Config"));
+    let owner = ledger::build_key_val(temporary, &[address.into(), "TAG".into()]).unwrap();
+    assert_eq!(encode(&owner), sdk_hex("Owner"));
 
     let report = output(cli(&path, "analyze", &[]), 0);
     let key = &report["contracts"][0]["accesses"][0]["key"];
+    assert_eq!(key["xdr_hex"], sdk_hex("Nested"));
+    assert_eq!(
+        report["contracts"][1]["accesses"][0]["key"]["xdr_hex"],
+        sdk_hex("Config")
+    );
     let hex = key["xdr_hex"].as_str().unwrap().as_bytes();
     let bytes: Vec<_> = hex
         .as_chunks::<2>()
@@ -160,7 +175,7 @@ fn single_package(source: &str) -> tempfile::TempDir {
     fs::create_dir(directory.path().join("src")).unwrap();
     fs::write(
         directory.path().join("Cargo.toml"),
-        "[package]\nname = \"negative\"\nversion = \"0.0.0\"\nedition = \"2021\"\n",
+        "[package]\nname = \"negative\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[dependencies]\nsoroban-sdk = \"=29.0.1\"\n",
     )
     .unwrap();
     fs::write(directory.path().join("src/lib.rs"), source).unwrap();
@@ -276,4 +291,19 @@ fn invalid_input_and_existing_output_have_distinct_errors() {
         fs::read_to_string(sidecar).unwrap(),
         "{\"storage_schema\":7,\"keys\":[]}"
     );
+}
+
+#[test]
+fn ambiguous_sdk_binding_cannot_create_contract_identity() {
+    let path = single_package(
+        r#"
+mod soroban_sdk {}
+#[soroban_sdk::contract]
+struct Decoy;
+"#,
+    );
+    let report = output(cli(path.path(), "analyze", &[]), 1);
+    assert_eq!(report["contracts"], json!([]));
+    assert_eq!(report["diagnostics"][0]["code"], "ambiguous_sdk_binding");
+    assert_eq!(report["diagnostics"][1]["code"], "no_contracts");
 }

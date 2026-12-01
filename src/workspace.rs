@@ -19,6 +19,35 @@ pub(crate) struct Package {
     pub name: String,
     pub manifest_path: PathBuf,
     pub targets: Vec<Target>,
+    dependencies: Vec<Dependency>,
+}
+
+#[derive(Deserialize)]
+struct Dependency {
+    name: String,
+    rename: Option<String>,
+    kind: Option<String>,
+    target: Option<String>,
+}
+
+impl Package {
+    pub fn has_sdk_dependency(&self) -> bool {
+        self.dependencies
+            .iter()
+            .any(|dep| dep.name == "soroban-sdk" && dep.kind.is_none())
+    }
+
+    pub fn has_supported_sdk_binding(&self) -> bool {
+        self.dependencies.iter().any(|dep| {
+            dep.name == "soroban-sdk"
+                && dep.kind.is_none()
+                && dep.target.is_none()
+                && dep
+                    .rename
+                    .as_deref()
+                    .is_none_or(|name| matches!(name, "soroban_sdk" | "soroban-sdk"))
+        })
+    }
 }
 
 #[derive(Deserialize)]
