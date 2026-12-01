@@ -85,3 +85,53 @@ fn cli_wasm_inspects_custom_sections() {
     assert_eq!(json["has_contract_spec"], true);
     assert_eq!(json["spec_section_bytes"], 4);
 }
+
+#[test]
+fn cli_footprint_reports_rent_and_flags_temporary_storage_hazards() {
+    let bin = env!("CARGO_BIN_EXE_soroban-keyscope");
+    let file = std::env::temp_dir().join("soroban_keyscope_footprint_hazard.rs");
+    fs::write(
+        &file,
+        "#[contracttype]\npub enum VaultKey { Admin, Config, Counter }\n",
+    )
+    .unwrap();
+
+    // Persistent domain -> clean (exit 0)
+    let ok_out = Command::new(bin)
+        .args([
+            "footprint",
+            file.to_str().unwrap(),
+            "--domain",
+            "persistent",
+            "--rent-ledgers",
+            "50000",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        ok_out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&ok_out.stderr)
+    );
+    let ok_json: serde_json::Value = serde_json::from_slice(&ok_out.stdout).unwrap();
+    assert_eq!(ok_json["summary"]["total_keys"], 3);
+    assert!(ok_json["estimated_rent_stroops"].as_u64().unwrap() > 0);
+
+    // Temporary domain with Admin/Config -> hazard warning (exit 1)
+    let warn_out = Command::new(bin)
+        .args([
+            "footprint",
+            file.to_str().unwrap(),
+            "--domain",
+            "temporary",
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    let _ = fs::remove_file(&file);
+
+    assert_eq!(warn_out.status.code(), Some(1));
+    let warn_json: serde_json::Value = serde_json::from_slice(&warn_out.stdout).unwrap();
+    assert_eq!(warn_json["lint_warnings"].as_array().unwrap().len(), 2);
+}

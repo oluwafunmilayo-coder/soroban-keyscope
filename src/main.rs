@@ -1,7 +1,7 @@
 use serde::Serialize;
 use soroban_keyscope::{
-    ExtractedContractSchema, RustAstExtractor, StorageDomain, WasmInspector, XdrCollisionFinding,
-    XdrKeyEncoder,
+    ExtractedContractSchema, FootprintSummary, KeyRulesEngine, RustAstExtractor, StorageAnalyzer,
+    StorageDomain, WasmInspector, XdrCollisionFinding, XdrKeyEncoder,
 };
 use std::env;
 use std::fs;
@@ -17,6 +17,17 @@ struct ScanOutput {
     collisions: Vec<XdrCollisionFinding>,
 }
 
+#[derive(Debug, Serialize)]
+struct FootprintCliReport {
+    target_path: String,
+    domain: StorageDomain,
+    files_scanned: usize,
+    summary: FootprintSummary,
+    estimated_rent_stroops: u64,
+    rent_ledgers: u32,
+    lint_warnings: Vec<String>,
+}
+
 fn print_usage() {
     eprintln!(
         "Usage: soroban-keyscope <command> [options]
@@ -24,6 +35,8 @@ fn print_usage() {
 Commands:
   scan <path.rs|dir> [--domain persistent|temporary|instance] [--format json|markdown]
       Scan Soroban Rust contract source(s) via syn AST and stellar-xdr ScVal encoding for intra-contract key collisions.
+  footprint <path.rs|dir> [--domain persistent|temporary|instance] [--max-instance-bytes N] [--rent-ledgers N] [--format json|markdown]
+      Estimate Soroban storage footprint, rent stroops, and lint for instance-size and temporary-storage hazards.
   wasm <file.wasm> [--format json|markdown]
       Inspect a compiled Soroban .wasm binary for contractspecv0 and contractmetav0 custom sections.
 "
@@ -181,6 +194,152 @@ fn main() -> ExitCode {
             }
 
             if collisions.is_empty() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            }
+        }
+        "footprint" => {
+            if args.len() < 2 {
+                eprintln!("error: footprint requires <path.rs|dir>");
+                return ExitCode::from(2);
+            }
+            let target = Path::new(&args[1]);
+            let mut domain = StorageDomain::Persistent;
+            let mut max_instance_bytes: usize = 64;
+            let mut rent_ledgers: u32 = 100_000;
+            let mut format = "json";
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--domain" => {
+                        if i + 1 >= args.len() {
+                            eprintln!("error: --domain requires a value");
+                            return ExitCode::from(2);
+                        }
+                        match parse_domain(&args[i + 1]) {
+                            Ok(d) => domain = d,
+                            Err(e) => {
+                                eprintln!("error: {e}");
+                                return ExitCode::from(2);
+                            }
+                        }
+                        i += 2;
+                    }
+                    "--max-instance-bytes" => {
+                        if i + 1 >= args.len() {
+                            eprintln!("error: --max-instance-bytes requires an integer");
+                            return ExitCode::from(2);
+                        }
+                        match args[i + 1].parse::<usize>() {
+                            Ok(n) => max_instance_bytes = n,
+                            Err(_) => {
+                                eprintln!("error: invalid --max-instance-bytes");
+                                return ExitCode::from(2);
+                            }
+                        }
+                        i += 2;
+                    }
+                    "--rent-ledgers" => {
+                        if i + 1 >= args.len() {
+                            eprintln!("error: --rent-ledgers requires an integer");
+                            return ExitCode::from(2);
+                        }
+                        match args[i + 1].parse::<u32>() {
+                            Ok(n) => rent_ledgers = n,
+                            Err(_) => {
+                                eprintln!("error: invalid --rent-ledgers");
+                                return ExitCode::from(2);
+                            }
+                        }
+                        i += 2;
+                    }
+                    "--format" => {
+                        if i + 1 >= args.len() {
+                            eprintln!("error: --format requires a value");
+                            return ExitCode::from(2);
+                        }
+                        format = args[i + 1].as_str();
+                        i += 2;
+                    }
+                    other => {
+                        eprintln!("error: unexpected option '{other}'");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
+
+            let mut rs_files = Vec::new();
+            if let Err(e) = collect_rs_files(target, &mut rs_files) {
+                eprintln!("error: {e}");
+                return ExitCode::from(2);
+            }
+            rs_files.sort();
+
+            let mut all_defs = Vec::new();
+            for file in &rs_files {
+                let src = match fs::read_to_string(file) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        eprintln!("error: failed to read {}: {e}", file.display());
+                        return ExitCode::from(2);
+                    }
+                };
+                let label = file
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("contract");
+                match RustAstExtractor::extract_from_source(label, &src) {
+                    Ok(schema) => {
+                        all_defs.extend(RustAstExtractor::to_key_definitions(&schema, domain));
+                    }
+                    Err(e) => {
+                        eprintln!("error: failed to parse {}: {e}", file.display());
+                        return ExitCode::from(2);
+                    }
+                }
+            }
+
+            let summary = StorageAnalyzer::summarize(&all_defs);
+            let is_persistent = domain != StorageDomain::Temporary;
+            let estimated_rent_stroops =
+                StorageAnalyzer::estimate_rent_stroops(summary.total_bytes, rent_ledgers, is_persistent);
+            let mut lint_warnings =
+                KeyRulesEngine::lint_instance_storage_keys(&all_defs, max_instance_bytes);
+            lint_warnings.extend(KeyRulesEngine::lint_temporary_storage_hazards(&all_defs));
+
+            let report = FootprintCliReport {
+                target_path: target.display().to_string(),
+                domain,
+                files_scanned: rs_files.len(),
+                summary,
+                estimated_rent_stroops,
+                rent_ledgers,
+                lint_warnings,
+            };
+
+            if format == "markdown" {
+                println!(
+                    "# Soroban Storage Footprint Report\n\n- **Files Scanned:** {}\n- **Total Keys:** {}\n- **Total Bytes:** {}\n- **Estimated Rent ({} ledgers):** {} stroops\n- **Lint Warnings:** {}\n",
+                    report.files_scanned,
+                    report.summary.total_keys,
+                    report.summary.total_bytes,
+                    report.rent_ledgers,
+                    report.estimated_rent_stroops,
+                    if report.lint_warnings.is_empty() {
+                        "none".to_string()
+                    } else {
+                        report.lint_warnings.join("; ")
+                    }
+                );
+            } else {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&report).unwrap_or_default()
+                );
+            }
+
+            if report.lint_warnings.is_empty() {
                 ExitCode::SUCCESS
             } else {
                 ExitCode::from(1)
