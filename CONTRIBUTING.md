@@ -6,6 +6,8 @@ Run `cargo test --locked --test behavior` for the fixture suite. The fixture is 
 
 To add a supported pattern, add a fixture storage call with a real SDK receiver. Assert the contract ID, domain, source position, key interpretation and value type. Pair it with a nearby unsupported pattern and verify its diagnostic and exit code. For a sidecar change, parse the exported output with Sorobase and verify the decoded key or exact XDR where applicable. The [README](README.md) shows how to run and validate the flagship output.
 
+Run `bash scripts/verify-flagship.sh target/flagship-demo` with a new destination for the SDK reference, pinned external examples, and published Sorobase CLI. It needs Git, Python 3, jq, and network access for pinned sources and locked packages.
+
 ## Areas for contributions
 
 | Problem | Expected behavior and source area | Acceptance test |
@@ -15,5 +17,4 @@ To add a supported pattern, add a fixture storage call with a real SDK receiver.
 | Feature-dependent definitions are skipped. | Add a documented Cargo target and feature selection to `src/workspace.rs` and use it for supported `cfg` predicates in `src/source.rs`. | Two builds enable different definitions with the same name. Each configuration reports its own source locations and domain. Unknown predicates stay partial. |
 | Stored handles lose the domain at later method calls. | Track local alias provenance in `src/extract.rs` and invalidate it on reassignment or ambiguous control flow. | An immutable alias resolves to Temporary storage. Reassignment across branches produces a diagnostic instead of a guessed domain. |
 | A read can have a value type supplied by its Rust context. | Resolve supported explicit binding or return annotations in `src/extract.rs` and retain unknowns when context is insufficient. | A read-only key with a typed read exports. A fully unconstrained read stays unknown and cannot become a sidecar entry. |
-| A partial result anywhere in a workspace blocks all sidecar export. | Associate diagnostics with the relevant contracts in `src/lib.rs`. Keep shareable and package-level uncertainty visible. | One unrelated partial contract does not block a complete contract. An unresolved shared helper still blocks each affected contract. |
 | Some proc macros generate storage calls or declarations. | Add an opt-in input mode for expanded Rust in `src/source.rs` with source provenance. | A macro-generated access resolves in expanded input. Raw mode keeps an uncertainty diagnostic and expanded findings retain usable locations. |

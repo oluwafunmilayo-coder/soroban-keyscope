@@ -16,11 +16,13 @@ pub struct Location {
     pub column: usize,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Diagnostic {
     pub location: Location,
     pub code: String,
     pub message: String,
+    pub operation: Option<String>,
+    pub blocks_export: bool,
 }
 
 impl Diagnostic {
@@ -29,6 +31,8 @@ impl Diagnostic {
             location,
             code: code.into(),
             message: message.into(),
+            operation: None,
+            blocks_export: true,
         }
     }
 }
@@ -38,6 +42,8 @@ pub struct Contract {
     pub id: String,
     pub declaration: Location,
     pub accesses: Vec<Access>,
+    pub diagnostics: Vec<Diagnostic>,
+    pub partial: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -73,17 +79,46 @@ impl Report {
     }
 
     pub fn sidecar(&self, id: &str) -> Result<Value, String> {
-        let contract = self
-            .contracts
-            .iter()
-            .find(|contract| contract.id == id)
-            .ok_or_else(|| format!("unknown contract {id}"))?;
-        if self.is_partial() {
-            return Err("sidecar export requires a report with no unresolved findings".into());
+        if id.is_empty() {
+            return Err("select a full contract ID from analyze".into());
         }
+        let mut matches = self.contracts.iter().filter(|contract| contract.id == id);
+        let Some(contract) = matches.next() else {
+            let candidates: Vec<_> = self
+                .contracts
+                .iter()
+                .filter(|contract| contract.id.rsplit("::").next() == Some(id))
+                .map(|contract| contract.id.as_str())
+                .collect();
+            return Err(if candidates.len() > 1 {
+                format!(
+                    "ambiguous contract name {id}; use a full ID: {}",
+                    candidates.join(", ")
+                )
+            } else {
+                format!("unknown contract {id}; use a full contract ID from analyze")
+            });
+        };
+        if matches.next().is_some() {
+            return Err(format!("ambiguous contract ID {id}"));
+        }
+        if let Some(diagnostic) = contract.diagnostics.iter().find(|d| d.blocks_export) {
+            let Location { file, line, column } = &diagnostic.location;
+            return Err(format!(
+                "{id}: export blocked at {file}:{line}:{column} [{}]: {}",
+                diagnostic.code, diagnostic.message
+            ));
+        }
+        contract
+            .build_sidecar()
+            .map_err(|error| format!("{id}: {error}"))
+    }
+}
 
+impl Contract {
+    fn build_sidecar(&self) -> Result<Value, String> {
         let mut entries: BTreeMap<(&str, String), (&Key, BTreeSet<&str>)> = BTreeMap::new();
-        for access in &contract.accesses {
+        for access in &self.accesses {
             let key = access.key.as_ref().ok_or("unresolved storage key")?;
             let (_, types) = entries
                 .entry((access.domain, key.pattern.to_string()))
@@ -154,7 +189,7 @@ pub fn analyze(path: &Path) -> Result<Report, String> {
     let workspace = workspace::Workspace::load(path)?;
     let mut files = BTreeSet::new();
     let mut report = Report {
-        report_version: 1,
+        report_version: 2,
         workspace: workspace.root.display().to_string(),
         files_analyzed: Vec::new(),
         contracts: Vec::new(),
@@ -162,18 +197,21 @@ pub fn analyze(path: &Path) -> Result<Report, String> {
         partial: false,
     };
     for (package, target) in workspace.libraries() {
+        if !package.has_sdk_dependency() {
+            continue;
+        }
         let sources = source::Sources::load(&workspace.root, &target.src_path)?;
         let manifest = package
             .manifest_path
             .strip_prefix(&workspace.root)
             .unwrap_or(&package.manifest_path);
-        if !package.has_sdk_dependency() {
-            continue;
-        }
         if !package.has_supported_sdk_binding()
-            || sources.modules.contains_key(&vec!["soroban_sdk".into()])
+            || sources
+                .modules
+                .keys()
+                .any(|name| name.last().is_some_and(|part| part == "soroban_sdk"))
         {
-            report.diagnostics.push(Diagnostic::new(
+            let mut diagnostic = Diagnostic::new(
                 Location {
                     file: manifest.display().to_string(),
                     line: 1,
@@ -181,7 +219,9 @@ pub fn analyze(path: &Path) -> Result<Report, String> {
                 },
                 "ambiguous_sdk_binding",
                 "renamed, target-specific or shadowed Soroban SDK dependency cannot be resolved",
-            ));
+            );
+            diagnostic.blocks_export = false;
+            report.diagnostics.push(diagnostic);
             continue;
         }
         let prefix = format!("{}[{}]@{}", package.name, target.name, manifest.display());
@@ -196,7 +236,6 @@ pub fn analyze(path: &Path) -> Result<Report, String> {
             );
         }
         extract::analyze_target(&sources, &prefix, &mut report);
-        report.diagnostics.extend(sources.diagnostics);
     }
     report.files_analyzed = files.into_iter().collect();
     report.contracts.sort_by(|a, b| a.id.cmp(&b.id));
@@ -204,7 +243,7 @@ pub fn analyze(path: &Path) -> Result<Report, String> {
         (&a.location, &a.code, &a.message).cmp(&(&b.location, &b.code, &b.message))
     });
     if report.contracts.is_empty() {
-        report.diagnostics.push(Diagnostic::new(
+        let mut diagnostic = Diagnostic::new(
             Location {
                 file: "Cargo.toml".into(),
                 line: 1,
@@ -212,9 +251,23 @@ pub fn analyze(path: &Path) -> Result<Report, String> {
             },
             "no_contracts",
             "no supported Soroban contract declarations were found",
-        ));
+        );
+        diagnostic.blocks_export = false;
+        report.diagnostics.push(diagnostic);
     }
-    report.partial = !report.diagnostics.is_empty();
+    for contract in &mut report.contracts {
+        if contract.diagnostics.iter().all(|d| !d.blocks_export) {
+            if let Err(message) = contract.build_sidecar() {
+                contract.diagnostics.push(Diagnostic::new(
+                    contract.declaration.clone(),
+                    "invalid_sidecar",
+                    &message,
+                ));
+            }
+        }
+        contract.partial = contract.diagnostics.iter().any(|d| d.blocks_export);
+    }
+    report.partial = !report.diagnostics.is_empty() || report.contracts.iter().any(|c| c.partial);
     Ok(report)
 }
 

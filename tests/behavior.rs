@@ -106,6 +106,14 @@ fn discovers_contracts_and_module_accesses_with_exact_domains() {
     assert!(accesses[4]["key"]["xdr_hex"].is_null());
     assert_eq!(accesses[0]["key"]["xdr_hex"], accesses[1]["key"]["xdr_hex"]);
     assert_eq!(contracts[2]["accesses"].as_array().unwrap().len(), 1);
+    for (index, domain, value) in [(0, "instance", "bool"), (2, "instance", "u32")] {
+        let id = contracts[index]["id"].as_str().unwrap();
+        assert_eq!(contracts[index]["partial"], false);
+        let schema = output(cli(&path, "sidecar", &["--contract", id]), 0);
+        assert_eq!(schema["keys"].as_array().unwrap().len(), 1);
+        assert_eq!(schema["keys"][0]["durability"], domain);
+        assert_eq!(schema["keys"][0]["value"], value);
+    }
 }
 
 #[test]
@@ -236,7 +244,9 @@ mod feature_only;
         3
     );
     assert_eq!(report["contracts"][1]["accesses"], json!([]));
-    let diagnostics: Vec<_> = report["diagnostics"]
+    assert_eq!(report["diagnostics"][0]["code"], "unattributed_storage");
+    assert_eq!(report["diagnostics"][0]["blocks_export"], false);
+    let diagnostics: Vec<_> = report["contracts"][0]["diagnostics"]
         .as_array()
         .unwrap()
         .iter()
@@ -250,7 +260,6 @@ mod feature_only;
     assert_eq!(
         diagnostics,
         [
-            (13, "unattributed_storage"),
             (20, "unresolved_key"),
             (21, "unresolved_key"),
             (22, "unresolved_key"),
@@ -348,7 +357,7 @@ impl Foo {
     let accesses = report["contracts"][0]["accesses"].as_array().unwrap();
     assert_eq!(accesses.len(), 1);
     assert!(accesses[0]["value_type"].is_null());
-    let codes: Vec<_> = report["diagnostics"]
+    let codes: Vec<_> = report["contracts"][0]["diagnostics"]
         .as_array()
         .unwrap()
         .iter()
@@ -372,6 +381,225 @@ impl A {
 "#,
     );
     let report = output(cli(path.path(), "analyze", &[]), 1);
-    assert_eq!(report["diagnostics"][0]["code"], "method_attribute");
+    assert_eq!(
+        report["contracts"][0]["diagnostics"][0]["code"],
+        "method_attribute"
+    );
     assert_eq!(report["contracts"][0]["accesses"], json!([]));
+}
+
+#[test]
+fn workspace_findings_and_other_contracts_do_not_block_selected_export() {
+    let path = single_package(
+        r#"
+use soroban_sdk::{contract, contractimpl, Env};
+
+#[contract]
+struct Complete;
+#[contractimpl]
+impl Complete {
+    pub fn store(env: Env) {
+        env.storage().instance().set(&true, &1u32);
+    }
+}
+
+#[contract]
+struct Partial;
+#[contractimpl]
+impl Partial {
+    pub fn store(env: Env, dynamic_key: u32) {
+        env.storage().persistent().set(&dynamic_key, &true);
+    }
+
+    pub fn maintenance(env: Env) {
+        env.storage().instance().extend_ttl_with_limits(16, 1, 16);
+    }
+}
+
+fn never_called(env: Env) {
+    env.storage().temporary().set(&true, &false);
+}
+"#,
+    );
+    let report = output(cli(path.path(), "analyze", &[]), 1);
+    assert_eq!(report["partial"], true);
+    assert_eq!(report["diagnostics"][0]["code"], "unattributed_storage");
+    assert_eq!(report["diagnostics"][0]["blocks_export"], false);
+    let complete = &report["contracts"][0];
+    let partial = &report["contracts"][1];
+    assert_eq!(complete["partial"], false);
+    assert_eq!(complete["diagnostics"], json!([]));
+    assert_eq!(partial["partial"], true);
+    let unresolved = &partial["diagnostics"][0];
+    assert_eq!(unresolved["code"], "unresolved_key");
+    assert_eq!(unresolved["operation"], "set");
+    assert_eq!(unresolved["blocks_export"], true);
+    assert_eq!(unresolved["location"]["file"], "src/lib.rs");
+    assert_eq!(unresolved["location"]["line"], 18);
+    let unsupported = &partial["diagnostics"][1];
+    assert_eq!(unsupported["code"], "unsupported_storage_operation");
+    assert_eq!(unsupported["operation"], "extend_ttl_with_limits");
+    let id = complete["id"].as_str().unwrap();
+    let first = cli(path.path(), "sidecar", &["--contract", id]);
+    code(&first, 0);
+    assert!(String::from_utf8_lossy(&first.stderr).contains(id));
+    let second = cli(path.path(), "sidecar", &["--contract", id]);
+    code(&second, 0);
+    assert_eq!(first.stdout, second.stdout);
+    let schema: Value = serde_json::from_slice(&first.stdout).unwrap();
+    assert_eq!(schema["keys"].as_array().unwrap().len(), 1);
+    assert_eq!(schema["keys"][0]["durability"], "instance");
+    assert_eq!(schema["keys"][0]["value"], "u32");
+    let id = partial["id"].as_str().unwrap();
+    let refused = cli(path.path(), "sidecar", &["--contract", id]);
+    code(&refused, 1);
+    assert!(refused.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(stderr.contains(id));
+    assert!(stderr.contains("unresolved_key"));
+    let human = cli(path.path(), "analyze", &["--format", "text"]);
+    code(&human, 1);
+    let text = String::from_utf8_lossy(&human.stdout);
+    assert!(text.contains(&format!("{id} (partial)")));
+    assert!(text.contains("set; blocks export"));
+}
+
+#[test]
+fn shared_helper_uncertainty_blocks_each_caller_and_selection_is_exact() {
+    let path = single_package(
+        r#"
+use soroban_sdk::Env;
+
+fn store(env: Env, dynamic_key: u32) {
+    env.storage().persistent().set(&dynamic_key, &true);
+}
+
+mod one {
+    use soroban_sdk::{contract, contractimpl, Env};
+    #[contract]
+    pub struct Same;
+    #[contractimpl]
+    impl Same {
+        pub fn put(env: Env) { crate::store(env, 1); }
+    }
+}
+
+mod two {
+    use soroban_sdk::{contract, contractimpl, Env};
+    #[contract]
+    pub struct Same;
+    #[contractimpl]
+    impl Same {
+        pub fn put(env: Env) { crate::store(env, 2); }
+    }
+}
+"#,
+    );
+    let report = output(cli(path.path(), "analyze", &[]), 1);
+    let contracts = report["contracts"].as_array().unwrap();
+    assert_eq!(contracts.len(), 2);
+    for contract in contracts {
+        assert_eq!(contract["partial"], true);
+        assert_eq!(contract["diagnostics"][0]["code"], "unresolved_key");
+        let id = contract["id"].as_str().unwrap();
+        code(&cli(path.path(), "sidecar", &["--contract", id]), 1);
+    }
+    let missing = cli(path.path(), "sidecar", &[]);
+    code(&missing, 2);
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("requires --contract"));
+    let ambiguous = cli(path.path(), "sidecar", &["--contract", "Same"]);
+    code(&ambiguous, 1);
+    let message = String::from_utf8_lossy(&ambiguous.stderr);
+    assert!(message.contains("ambiguous contract name Same"));
+    for contract in contracts {
+        assert!(message.contains(contract["id"].as_str().unwrap()));
+    }
+    let unknown = cli(path.path(), "sidecar", &["--contract", "absent"]);
+    code(&unknown, 1);
+    assert!(String::from_utf8_lossy(&unknown.stderr).contains("unknown contract absent"));
+}
+
+#[test]
+fn rejects_conflicting_value_types_for_an_exported_key() {
+    let path = single_package(
+        r#"
+use soroban_sdk::{contract, contractimpl, Env};
+#[contract]
+struct Conflicting;
+#[contractimpl]
+impl Conflicting {
+    pub fn store(env: Env) {
+        env.storage().instance().set(&true, &1u32);
+        env.storage().instance().set(&true, &false);
+    }
+}
+"#,
+    );
+    let report = output(cli(path.path(), "analyze", &[]), 1);
+    let contract = &report["contracts"][0];
+    assert_eq!(contract["partial"], true);
+    assert_eq!(contract["diagnostics"][0]["code"], "invalid_sidecar");
+    assert!(contract["diagnostics"][0]["message"]
+        .as_str()
+        .unwrap()
+        .contains("one consistent stored value type"));
+    let id = contract["id"].as_str().unwrap();
+    let result = cli(path.path(), "sidecar", &["--contract", id]);
+    code(&result, 1);
+    assert!(result.stdout.is_empty());
+}
+
+#[test]
+fn sdk_aliases_resolve_without_guessing_contextual_integers() {
+    let path = single_package(
+        r#"
+use soroban_sdk::{contract, contractimpl, Env};
+
+#[contract]
+struct Complete;
+#[contractimpl]
+impl Complete {
+    pub fn store(env: Env) {
+        let alias = env.clone();
+        let key = true;
+        alias.storage().instance().set(&key, &1u32);
+    }
+}
+
+#[contract]
+struct Contextual;
+#[contractimpl]
+impl Contextual {
+    pub fn store(env: Env) {
+        let value = -1;
+        let _: i64 = value;
+        env.storage().instance().set(&true, &value);
+    }
+}
+"#,
+    );
+    let report = output(cli(path.path(), "analyze", &[]), 1);
+    let complete = &report["contracts"][0];
+    assert_eq!(complete["partial"], false);
+    assert_eq!(complete["accesses"][0]["value_type"], "u32");
+    let contextual = &report["contracts"][1];
+    assert_eq!(contextual["partial"], true);
+    assert!(contextual["accesses"][0]["value_type"].is_null());
+    assert_eq!(contextual["diagnostics"][0]["code"], "unresolved_value");
+}
+
+#[cfg(unix)]
+#[test]
+fn refuses_source_symlinks_that_leave_the_workspace() {
+    let source = single_package("pub fn go() {}");
+    let path = single_package("mod external;");
+    std::os::unix::fs::symlink(
+        source.path().join("src/lib.rs"),
+        path.path().join("src/external.rs"),
+    )
+    .unwrap();
+    let result = cli(path.path(), "analyze", &[]);
+    code(&result, 2);
+    assert!(String::from_utf8_lossy(&result.stderr)
+        .contains("src/external.rs: source resolves outside the workspace"));
 }

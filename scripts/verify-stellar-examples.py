@@ -68,7 +68,8 @@ def main():
     for name, snapshot_name in SNAPSHOTS.items():
         package = checkout / name
         report = json.loads(run([binary, "analyze", package], 0).stdout)
-        assert not report["partial"] and len(report["contracts"]) == 1
+        if report["partial"] or len(report["contracts"]) != 1 or report["contracts"][0]["partial"]:
+            raise ValueError(f"{name}: expected exactly one complete contract")
         contract = report["contracts"][0]["id"]
         sidecar = json.loads(run([binary, "sidecar", package, "--contract", contract], 0).stdout)
         report["workspace"] = name
@@ -76,7 +77,9 @@ def main():
         schema_path = args.output / f"{name}.sidecar.json"
         write(schema_path, sidecar)
         run([binary, "validate", schema_path], 0)
-        snapshot = json.loads((package / "test_snapshots" / "test" / snapshot_name).read_text())
+        raw_snapshot = (package / "test_snapshots" / "test" / snapshot_name).read_bytes()
+        (args.output / f"{name}.snapshot.json").write_bytes(raw_snapshot)
+        snapshot = json.loads(raw_snapshot)
         expected, actual = observed(snapshot), predicted(sidecar)
         summary["results"][name] = {
             "snapshot": f"{name}/test_snapshots/test/{snapshot_name}",
@@ -91,14 +94,33 @@ def main():
             raise ValueError(f"{name} schema differs from the upstream SDK snapshot")
 
     report = json.loads(run([binary, "analyze", checkout / "token"], 1).stdout)
-    assert report["partial"] and len(report["contracts"]) == 1 and report["diagnostics"]
+    if not report["partial"] or len(report["contracts"]) != 1:
+        raise ValueError("token: expected exactly one contract in a partial report")
+    contract = report["contracts"][0]
+    allowance_sites = [
+        access for access in contract["accesses"]
+        if access["location"]["file"] == "src/allowance.rs"
+    ]
+    if (not contract["partial"] or len(contract["accesses"]) != 9
+            or len(allowance_sites) != 3 or any(access["key"] is not None for access in allowance_sites)
+            or not any(d["code"] == "unresolved_key" and d["blocks_export"]
+                       for d in contract["diagnostics"])):
+        raise ValueError("token: expected nine accesses and three unresolved allowance sites")
+    result = run(
+        [binary, "sidecar", checkout / "token", "--contract", contract["id"],
+         "--out", args.output / "token.sidecar.json"], 1
+    )
+    if result.stdout or (args.output / "token.sidecar.json").exists():
+        raise ValueError("partial token analysis emitted a sidecar")
+    (args.output / "token.export-refusal.txt").write_text(result.stderr, encoding="utf-8")
     report["workspace"] = "token"
     write(args.output / "token.analysis.json", report)
     summary["results"]["token"] = {
         "analyze_exit": 1,
+        "sidecar_exit": 1,
         "storage_accesses": len(report["contracts"][0]["accesses"]),
         "unresolved_keys": sum(access["key"] is None for access in report["contracts"][0]["accesses"]),
-        "diagnostics": len(report["diagnostics"]),
+        "diagnostics": len(report["diagnostics"]) + len(contract["diagnostics"]),
     }
     write(args.output / "results.json", summary)
     print(json.dumps(summary, indent=2))

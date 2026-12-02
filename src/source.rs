@@ -174,10 +174,13 @@ impl<'a> Sources<'a> {
         let canonical = file
             .canonicalize()
             .map_err(|error| format!("{label}: {error}"))?;
+        if !canonical.starts_with(self.root) {
+            return Err(format!("{label}: source resolves outside the workspace"));
+        }
         if self.stack.contains(&canonical) {
             return Err(format!("{label}: recursive module declaration"));
         }
-        let text = fs::read_to_string(file).map_err(|error| format!("{label}: {error}"))?;
+        let text = fs::read_to_string(&canonical).map_err(|error| format!("{label}: {error}"))?;
         let ast = syn::parse_file(&text).map_err(|error| {
             format!(
                 "{label}:{}:{}: {error}",

@@ -74,6 +74,8 @@ pub(crate) fn analyze_target(sources: &Sources<'_>, prefix: &str, report: &mut R
         constants: BTreeMap::new(),
         enums: BTreeMap::new(),
     };
+    let mut target_diagnostics = sources.diagnostics.clone();
+    let mut method_diagnostics: BTreeMap<Name, Vec<Diagnostic>> = BTreeMap::new();
     for module in sources.modules.values() {
         for item in &module.items {
             let attrs = match item {
@@ -88,7 +90,7 @@ pub(crate) fn analyze_target(sources: &Sources<'_>, prefix: &str, report: &mut R
             };
             if let Some(conditional) = condition(attrs) {
                 if conditional {
-                    report.diagnostics.push(index.note(
+                    target_diagnostics.push(index.note(
                         module,
                         item.span(),
                         "conditional_item",
@@ -98,7 +100,7 @@ pub(crate) fn analyze_target(sources: &Sources<'_>, prefix: &str, report: &mut R
                 continue;
             }
             if has_unknown_attribute(module, attrs) {
-                report.diagnostics.push(index.note(
+                target_diagnostics.push(index.note(
                     module,
                     item.span(),
                     "item_attribute",
@@ -141,13 +143,31 @@ pub(crate) fn analyze_target(sources: &Sources<'_>, prefix: &str, report: &mut R
                     };
                     let owner = sources.dereference(module.resolve(&owner.path));
                     let sdk_impl = module.has_sdk_attr(&item.attrs, "contractimpl");
+                    if item.attrs.iter().any(|attr| {
+                        module.sdk(attr.path(), "contractimpl")
+                            && !matches!(attr.meta, Meta::Path(_))
+                    }) {
+                        let mut name = owner.clone();
+                        name.push("<generated methods>".into());
+                        method_diagnostics.entry(name).or_default().push(index.note(
+                            module,
+                            item.span(),
+                            "contractimpl_arguments",
+                            "contractimpl arguments may generate methods that were not analyzed",
+                        ));
+                    }
                     for method in &item.items {
                         let ImplItem::Fn(method) = method else {
                             continue;
                         };
+                        let mut name = owner.clone();
+                        if item.trait_.is_some() && !sdk_impl {
+                            name.push("<trait impl>".into());
+                        }
+                        name.push(method.sig.ident.to_string());
                         if let Some(conditional) = condition(&method.attrs) {
                             if conditional {
-                                report.diagnostics.push(index.note(
+                                method_diagnostics.entry(name).or_default().push(index.note(
                                     module,
                                     method.span(),
                                     "conditional_method",
@@ -157,7 +177,7 @@ pub(crate) fn analyze_target(sources: &Sources<'_>, prefix: &str, report: &mut R
                             continue;
                         }
                         if has_unknown_attribute(module, &method.attrs) {
-                            report.diagnostics.push(index.note(
+                            method_diagnostics.entry(name).or_default().push(index.note(
                                 module,
                                 method.span(),
                                 "method_attribute",
@@ -169,18 +189,16 @@ pub(crate) fn analyze_target(sources: &Sources<'_>, prefix: &str, report: &mut R
                         let entry = sdk_impl
                             && (item.trait_.is_some()
                                 || matches!(method.vis, Visibility::Public(_)));
-                        let mut name = owner.clone();
-                        if item.trait_.is_some() && !sdk_impl {
-                            name.push("<trait impl>".into());
-                        }
-                        name.push(method.sig.ident.to_string());
                         if index.functions.contains_key(&name) {
-                            report.diagnostics.push(index.note(
-                                module,
-                                method.span(),
-                                "ambiguous_method",
-                                "multiple methods share this source identity",
-                            ));
+                            method_diagnostics
+                                .entry(name.clone())
+                                .or_default()
+                                .push(index.note(
+                                    module,
+                                    method.span(),
+                                    "ambiguous_method",
+                                    "multiple methods share this source identity",
+                                ));
                         }
                         index.functions.insert(
                             name,
@@ -195,7 +213,7 @@ pub(crate) fn analyze_target(sources: &Sources<'_>, prefix: &str, report: &mut R
                     }
                 }
                 Item::Macro(item) if item.ident.is_none() => {
-                    report.diagnostics.push(index.note(
+                    target_diagnostics.push(index.note(
                         module,
                         item.span(),
                         "item_macro",
@@ -213,7 +231,7 @@ pub(crate) fn analyze_target(sources: &Sources<'_>, prefix: &str, report: &mut R
             .as_ref()
             .is_none_or(|name| !index.contracts.contains_key(name))
         {
-            report.diagnostics.push(index.note(
+            target_diagnostics.push(index.note(
                 function.module,
                 function.signature.ident.span(),
                 "unresolved_contract",
@@ -226,7 +244,7 @@ pub(crate) fn analyze_target(sources: &Sources<'_>, prefix: &str, report: &mut R
         .functions
         .iter()
         .map(|(name, function)| {
-            let mut scanner = Scanner::new(&index, function);
+            let mut scanner = Scanner::new(&index, function, &method_diagnostics);
             scanner.visit_block(function.body);
             (name.clone(), scanner)
         })
@@ -234,6 +252,7 @@ pub(crate) fn analyze_target(sources: &Sources<'_>, prefix: &str, report: &mut R
     let mut reached = BTreeSet::new();
     for (contract, declaration) in &index.contracts {
         let mut accesses = Vec::new();
+        let mut diagnostics = target_diagnostics.clone();
         let mut visited = BTreeSet::new();
         let mut pending: Vec<_> = index
             .functions
@@ -241,52 +260,66 @@ pub(crate) fn analyze_target(sources: &Sources<'_>, prefix: &str, report: &mut R
             .filter(|(_, function)| function.entry && function.owner.as_ref() == Some(contract))
             .map(|(name, _)| name.clone())
             .collect();
+        pending.extend(
+            method_diagnostics
+                .keys()
+                .filter(|name| name.len() == contract.len() + 1 && name.starts_with(contract))
+                .cloned(),
+        );
         while let Some(name) = pending.pop() {
             if !visited.insert(name.clone()) {
                 continue;
             }
-            let body = &bodies[&name];
-            accesses.extend(body.accesses.clone());
-            if reached.insert(name) {
-                report
-                    .diagnostics
-                    .extend(body.diagnostics.iter().map(|diagnostic| {
-                        Diagnostic::new(
-                            diagnostic.location.clone(),
-                            &diagnostic.code,
-                            &diagnostic.message,
-                        )
-                    }));
+            if let Some(findings) = method_diagnostics.get(&name) {
+                diagnostics.extend(findings.iter().cloned());
             }
-            pending.extend(body.calls.iter().cloned());
+            if let Some(body) = bodies.get(&name) {
+                accesses.extend(body.accesses.iter().cloned());
+                diagnostics.extend(body.diagnostics.iter().cloned());
+                pending.extend(body.calls.iter().cloned());
+            }
+            reached.insert(name);
         }
         accesses.sort_by(|a, b| a.location.cmp(&b.location));
+        diagnostics.sort_by(|a, b| a.location.cmp(&b.location));
         report.contracts.push(Contract {
             id: format!("{prefix}::{}", contract.join("::")),
             declaration: declaration.clone(),
             accesses,
+            diagnostics,
+            partial: false,
         });
     }
 
+    if index.contracts.is_empty() {
+        for mut diagnostic in target_diagnostics {
+            diagnostic.blocks_export = false;
+            report.diagnostics.push(diagnostic);
+        }
+    }
     for (name, body) in &bodies {
-        if !reached.contains(name) {
-            for access in &body.accesses {
-                report.diagnostics.push(Diagnostic::new(
-                    access.location.clone(),
-                    "unattributed_storage",
-                    "storage access has no statically resolved contract entry point",
-                ));
-            }
-            if body.accesses.is_empty() {
-                report.diagnostics.extend(
-                    body.diagnostics
-                        .iter()
-                        .filter(|d| d.code == "unresolved_storage")
-                        .map(|d| {
-                            Diagnostic::new(d.location.clone(), "unattributed_storage", &d.message)
-                        }),
-                );
-            }
+        if reached.contains(name) {
+            continue;
+        }
+        for access in &body.accesses {
+            let mut diagnostic = Diagnostic::new(
+                access.location.clone(),
+                "unattributed_storage",
+                "storage access has no statically resolved contract entry point",
+            );
+            diagnostic.operation = Some(access.operation.clone());
+            diagnostic.blocks_export = false;
+            report.diagnostics.push(diagnostic);
+        }
+        for finding in body
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "unresolved_storage")
+        {
+            let mut diagnostic = finding.clone();
+            diagnostic.code = "unattributed_storage".into();
+            diagnostic.blocks_export = false;
+            report.diagnostics.push(diagnostic);
         }
     }
 }
@@ -345,6 +378,7 @@ fn type_name(module: &Module, ty: &Type) -> Option<String> {
 struct Scanner<'a> {
     index: &'a Index<'a>,
     function: &'a Function<'a>,
+    method_diagnostics: &'a BTreeMap<Name, Vec<Diagnostic>>,
     locals: BTreeMap<String, Option<String>>,
     exact_locals: BTreeMap<String, ScVal>,
     key_locals: BTreeMap<String, Key>,
@@ -355,10 +389,15 @@ struct Scanner<'a> {
 }
 
 impl<'a> Scanner<'a> {
-    fn new(index: &'a Index<'a>, function: &'a Function<'a>) -> Self {
+    fn new(
+        index: &'a Index<'a>,
+        function: &'a Function<'a>,
+        method_diagnostics: &'a BTreeMap<Name, Vec<Diagnostic>>,
+    ) -> Self {
         let mut scanner = Self {
             index,
             function,
+            method_diagnostics,
             locals: BTreeMap::new(),
             exact_locals: BTreeMap::new(),
             key_locals: BTreeMap::new(),
@@ -383,6 +422,14 @@ impl<'a> Scanner<'a> {
     fn note(&mut self, span: Span, code: &str, message: &str) {
         self.diagnostics
             .push(self.index.note(self.function.module, span, code, message));
+    }
+
+    fn note_operation(&mut self, call: &ExprMethodCall, code: &str, message: &str) {
+        let mut diagnostic =
+            self.index
+                .note(self.function.module, call.method.span(), code, message);
+        diagnostic.operation = Some(call.method.to_string());
+        self.diagnostics.push(diagnostic);
     }
 
     fn local_name<'b>(&self, expression: &'b Expr) -> Option<&'b Ident> {
@@ -413,6 +460,26 @@ impl<'a> Scanner<'a> {
         self.index
             .sources
             .dereference(self.function.module.resolve(path))
+    }
+
+    fn binding_type(&self, expression: &Expr) -> Option<String> {
+        match peel(expression) {
+            Expr::Lit(ExprLit {
+                lit: Lit::Int(value),
+                ..
+            }) if value.suffix().is_empty() => None,
+            Expr::Unary(unary) if matches!(unary.op, UnOp::Neg(_)) => {
+                self.binding_type(&unary.expr)
+            }
+            Expr::MethodCall(call)
+                if call.method == "clone"
+                    && call.args.is_empty()
+                    && self.is_env(&call.receiver) =>
+            {
+                Some("Env".into())
+            }
+            _ => self.inferred_type(expression),
+        }
     }
 
     fn inferred_type(&self, expression: &Expr) -> Option<String> {
@@ -635,12 +702,6 @@ impl<'a> Scanner<'a> {
 
     fn storage(&mut self, call: &ExprMethodCall) {
         let operation = call.method.to_string();
-        if !matches!(
-            operation.as_str(),
-            "set" | "get" | "has" | "remove" | "update" | "try_update" | "extend_ttl"
-        ) {
-            return;
-        }
         let Expr::MethodCall(tier) = peel(&call.receiver) else {
             return;
         };
@@ -664,10 +725,21 @@ impl<'a> Scanner<'a> {
             .and_then(|name| self.locals.get(&name.to_string()))
             .is_some_and(|ty| ty.as_deref() == Some("Env"))
         {
-            self.note(
-                call.method.span(),
+            self.note_operation(
+                call,
                 "unresolved_storage",
                 "storage receiver is not a statically resolved SDK Env binding",
+            );
+            return;
+        }
+        if !matches!(
+            operation.as_str(),
+            "set" | "get" | "has" | "remove" | "update" | "try_update" | "extend_ttl"
+        ) {
+            self.note_operation(
+                call,
+                "unsupported_storage_operation",
+                "SDK storage method is outside the supported operations",
             );
             return;
         }
@@ -676,8 +748,8 @@ impl<'a> Scanner<'a> {
         }
         let key = call.args.first().and_then(|key| self.key(key));
         if key.is_none() {
-            self.note(
-                call.method.span(),
+            self.note_operation(
+                call,
                 "unresolved_key",
                 "storage key expression is outside the supported static patterns",
             );
@@ -693,8 +765,8 @@ impl<'a> Scanner<'a> {
             _ => None,
         };
         if matches!(operation.as_str(), "set" | "update" | "try_update") && value_type.is_none() {
-            self.note(
-                call.method.span(),
+            self.note_operation(
+                call,
                 "unresolved_value",
                 "write value type could not be resolved",
             );
@@ -771,13 +843,11 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
         }
         let exact = init.and_then(|expr| self.exact(self.function.module, expr, 0));
         let key = init.and_then(|expr| self.key(expr));
-        let inferred = init.and_then(|expr| {
-            if matches!(peel(expr), Expr::Lit(ExprLit { lit: Lit::Int(value), .. }) if value.suffix().is_empty()) {
-                None
-            } else {
-                self.inferred_type(expr)
-            }
-        });
+        let inferred = if matches!(local.pat, Pat::Type(_)) {
+            explicit
+        } else {
+            init.and_then(|expr| self.binding_type(expr))
+        };
         visit::visit_local(self, local);
         if let Pat::Ident(pattern) = pattern {
             let name = pattern.ident.to_string();
@@ -789,7 +859,7 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
                     self.key_locals.insert(name.clone(), key);
                 }
             }
-            self.locals.insert(name, explicit.or(inferred));
+            self.locals.insert(name, inferred);
         }
     }
 
@@ -834,7 +904,11 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
                 .get_ident()
                 .is_some_and(|name| self.locals.contains_key(&name.to_string()));
             let target = self.resolve(&path.path);
-            if !shadowed && path.qself.is_none() && self.index.functions.contains_key(&target) {
+            if !shadowed
+                && path.qself.is_none()
+                && (self.index.functions.contains_key(&target)
+                    || self.method_diagnostics.contains_key(&target))
+            {
                 self.calls.insert(target);
             } else if call.args.iter().any(|arg| self.is_env(arg))
                 && !["Address", "String", "Symbol"].iter().any(|ty| {
@@ -850,6 +924,12 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
                     "call receiving SDK Env is outside the analyzed source call graph",
                 );
             }
+        } else if call.args.iter().any(|arg| self.is_env(arg)) {
+            self.note(
+                call.span(),
+                "unresolved_env_call",
+                "indirect call receiving SDK Env could not be resolved",
+            );
         }
         visit::visit_expr_call(self, call);
     }
@@ -866,6 +946,13 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
             return;
         }
         self.storage(call);
+        if call.args.iter().any(|arg| self.is_env(arg)) {
+            self.note_operation(
+                call,
+                "unresolved_env_call",
+                "method receiving SDK Env is outside the analyzed source call graph",
+            );
+        }
         let position = call.method.span().start();
         if call.method == "storage"
             && self
@@ -876,8 +963,8 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
                 .consumed_storage
                 .contains(&(position.line, position.column))
         {
-            self.note(
-                call.method.span(),
+            self.note_operation(
+                call,
                 "unresolved_storage",
                 "SDK Env storage handle does not feed a supported direct access",
             );

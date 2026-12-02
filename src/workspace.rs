@@ -91,8 +91,13 @@ impl Workspace {
                 String::from_utf8_lossy(&output.stderr).trim()
             ));
         }
-        serde_json::from_slice(&output.stdout)
-            .map_err(|error| format!("invalid Cargo metadata: {error}"))
+        let mut workspace: Self = serde_json::from_slice(&output.stdout)
+            .map_err(|error| format!("invalid Cargo metadata: {error}"))?;
+        workspace.root = workspace
+            .root
+            .canonicalize()
+            .map_err(|error| format!("cannot resolve workspace root: {error}"))?;
+        Ok(workspace)
     }
 
     pub fn libraries(&self) -> impl Iterator<Item = (&Package, &Target)> {

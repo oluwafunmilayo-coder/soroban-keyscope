@@ -29,7 +29,12 @@ fn write_report(report: &Report, format: &str) -> io::Result<()> {
         report.contracts.len()
     )?;
     for contract in &report.contracts {
-        writeln!(out, "{}", contract.id)?;
+        let status = if contract.partial {
+            "partial"
+        } else {
+            "complete"
+        };
+        writeln!(out, "{} ({status})", contract.id)?;
         for access in &contract.accesses {
             let key = access.key.as_ref().map_or("unresolved", |key| &key.name);
             let value = access.value_type.as_deref().unwrap_or("unknown");
@@ -44,16 +49,33 @@ fn write_report(report: &Report, format: &str) -> io::Result<()> {
                 key
             )?;
         }
+        for diagnostic in &contract.diagnostics {
+            write_diagnostic(&mut out, "  ", diagnostic)?;
+        }
     }
     for diagnostic in &report.diagnostics {
-        let location = &diagnostic.location;
-        writeln!(
-            out,
-            "{}:{}:{} [{}] {}",
-            location.file, location.line, location.column, diagnostic.code, diagnostic.message
-        )?;
+        write_diagnostic(&mut out, "Workspace ", diagnostic)?;
     }
     Ok(())
+}
+
+fn write_diagnostic(
+    out: &mut impl Write,
+    prefix: &str,
+    diagnostic: &soroban_keyscope::Diagnostic,
+) -> io::Result<()> {
+    let location = &diagnostic.location;
+    let export = if diagnostic.blocks_export {
+        "blocks export"
+    } else {
+        "workspace finding"
+    };
+    let operation = diagnostic.operation.as_deref().unwrap_or(&diagnostic.code);
+    writeln!(
+        out,
+        "{prefix}{}:{}:{} [{}; {export}] {}",
+        location.file, location.line, location.column, operation, diagnostic.message
+    )
 }
 
 fn run(mut args: impl Iterator<Item = OsString>) -> Result<u8, String> {
@@ -95,10 +117,14 @@ fn run(mut args: impl Iterator<Item = OsString>) -> Result<u8, String> {
             .ok_or_else(|| format!("{} requires a value", option.to_string_lossy()))?;
         match option.to_str() {
             Some("--format") if command == "analyze" && format.is_none() => {
-                format = value.into_string().ok()
+                format = Some(value.into_string().map_err(|_| "--format expects UTF-8")?)
             }
             Some("--contract") if command == "sidecar" && id.is_none() => {
-                id = value.into_string().ok()
+                id = Some(
+                    value
+                        .into_string()
+                        .map_err(|_| "--contract expects UTF-8")?,
+                )
             }
             Some("--out") if command == "sidecar" && output.is_none() => {
                 output = Some(PathBuf::from(value))
@@ -122,7 +148,9 @@ fn run(mut args: impl Iterator<Item = OsString>) -> Result<u8, String> {
         return Ok(u8::from(report.is_partial()));
     }
     if command == "sidecar" {
-        let id = id.ok_or("sidecar requires --contract <id> from analyze")?;
+        let id = id
+            .filter(|id| !id.is_empty())
+            .ok_or("sidecar requires --contract <id> from analyze")?;
         let report = analyze(&path)?;
         match report.sidecar(&id) {
             Ok(schema) => {
@@ -137,6 +165,7 @@ fn run(mut args: impl Iterator<Item = OsString>) -> Result<u8, String> {
                         .write_all(&data)
                         .map_err(|error| error.to_string())?;
                 }
+                eprintln!("Exported {id}");
                 return Ok(0);
             }
             Err(error) => {
