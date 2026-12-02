@@ -23,7 +23,7 @@ Keyscope analyzes Rust source with Cargo metadata and a syntax tree. It assumes 
 
 ## Untested
 
-- SDK 30 contract builds and protocol-specific storage types in the published consumer path. The locked reference targets SDK 29.0.1. See [verification](EVIDENCE.md) for the scope of independent checks.
+- SDK 30 contract builds beyond the pinned `increment` example, and Protocol 30-specific storage types in the published consumer path. The locked reference targets SDK 29.0.1. See [verification](EVIDENCE.md) for the scope of independent checks.
 - Full Rust language coverage, platform coverage beyond the tested Linux host, and completeness for contracts using dependency-owned storage.
 
 ## Filesystem and Cargo boundary
