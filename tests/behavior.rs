@@ -363,7 +363,14 @@ impl Foo {
         .iter()
         .map(|d| d["code"].as_str().unwrap())
         .collect();
-    assert_eq!(codes, ["unresolved_value", "closure_body"]);
+    assert_eq!(
+        codes,
+        [
+            "unresolved_method_dispatch",
+            "unresolved_value",
+            "closure_body"
+        ]
+    );
 }
 
 #[test]
@@ -602,4 +609,42 @@ fn refuses_source_symlinks_that_leave_the_workspace() {
     code(&result, 2);
     assert!(String::from_utf8_lossy(&result.stderr)
         .contains("src/external.rs: source resolves outside the workspace"));
+}
+
+#[test]
+fn local_receiver_dispatch_cannot_hide_storage_from_an_export() {
+    let path = single_package(
+        r#"
+use soroban_sdk::{contract, contractimpl, Env};
+
+struct Holder { env: Env }
+impl Holder {
+    fn store(&self) {
+        self.env.storage().persistent().set(&5u32, &true);
+    }
+}
+
+#[contract]
+struct Contract;
+#[contractimpl]
+impl Contract {
+    pub fn store(env: Env) {
+        env.storage().instance().set(&true, &1u32);
+        Holder { env }.store();
+    }
+}
+"#,
+    );
+    let report = output(cli(path.path(), "analyze", &[]), 1);
+    let contract = &report["contracts"][0];
+    let diagnostic = &contract["diagnostics"][0];
+    assert_eq!(contract["partial"], true);
+    assert_eq!(contract["accesses"][0]["domain"], "instance");
+    assert_eq!(diagnostic["code"], "unresolved_method_dispatch");
+    assert_eq!(diagnostic["operation"], "store");
+    assert_eq!(diagnostic["blocks_export"], true);
+    let id = contract["id"].as_str().unwrap();
+    let refused = cli(path.path(), "sidecar", &["--contract", id]);
+    code(&refused, 1);
+    assert!(refused.stdout.is_empty());
 }

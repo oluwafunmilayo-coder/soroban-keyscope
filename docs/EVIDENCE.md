@@ -20,7 +20,7 @@ A temporary host probe changed only the reference program's SDK requirement to `
 
 ## External projects
 
-The Stellar examples are pinned at [`a9a06d13ae5f3c479b045f64f909e54cb01aaa27`](https://github.com/stellar/soroban-examples/tree/a9a06d13ae5f3c479b045f64f909e54cb01aaa27).
+The Stellar examples lock Soroban SDK 30.0.0. The scan uses their source and Cargo metadata. The examples are pinned at [`a9a06d13ae5f3c479b045f64f909e54cb01aaa27`](https://github.com/stellar/soroban-examples/tree/a9a06d13ae5f3c479b045f64f909e54cb01aaa27).
 
 | Package | Independent evidence | Result |
 |---|---|---|

@@ -13,7 +13,7 @@ Keyscope analyzes Rust source with Cargo metadata and a syntax tree. It assumes 
 
 - Unevaluated feature and target conditions, skipped macro attributes, and source-layout findings can affect several contracts. When an omitted item cannot be attributed safely, all identifiable contracts in its Cargo target are treated as partial. Separate targets can still export.
 - Immutable local key aliases retain known values. Mutable aliases and values determined by reassignment or branch execution can be unresolved. Read value types can remain unknown at an access site even when another access establishes the schema's value type.
-- Key constructors and statically named helpers are resolved within the input workspace. Calls to unresolved functions and methods that visibly receive a typed environment block the caller's export. Storage hidden behind indirect dispatch or a wrapper that carries an environment may escape detection.
+- Key constructors and statically named helpers are resolved within the input workspace. Calls to unresolved functions and methods that visibly receive a typed environment block the caller's export. Calls that may dispatch to a local receiver method also block export when the receiver cannot be resolved. Storage hidden behind indirect dispatch or a wrapper that carries an environment may escape detection.
 - User-defined nested fields, generic containers, numeric enums, computed expressions and helper arguments without statically known origin may be unresolved. The Stellar token's allowance key includes a user-defined struct and its stored value is also a user-defined struct. That contract cannot be exported.
 
 ## Unsupported

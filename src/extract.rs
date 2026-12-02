@@ -240,11 +240,18 @@ pub(crate) fn analyze_target(sources: &Sources<'_>, prefix: &str, report: &mut R
         }
     }
 
+    let receiver_methods: BTreeSet<_> = index
+        .functions
+        .values()
+        .filter(|function| function.signature.receiver().is_some())
+        .map(|function| function.signature.ident.to_string())
+        .collect();
     let bodies: BTreeMap<_, _> = index
         .functions
         .iter()
         .map(|(name, function)| {
-            let mut scanner = Scanner::new(&index, function, &method_diagnostics);
+            let mut scanner =
+                Scanner::new(&index, function, &method_diagnostics, &receiver_methods);
             scanner.visit_block(function.body);
             (name.clone(), scanner)
         })
@@ -379,6 +386,7 @@ struct Scanner<'a> {
     index: &'a Index<'a>,
     function: &'a Function<'a>,
     method_diagnostics: &'a BTreeMap<Name, Vec<Diagnostic>>,
+    receiver_methods: &'a BTreeSet<String>,
     locals: BTreeMap<String, Option<String>>,
     exact_locals: BTreeMap<String, ScVal>,
     key_locals: BTreeMap<String, Key>,
@@ -393,11 +401,13 @@ impl<'a> Scanner<'a> {
         index: &'a Index<'a>,
         function: &'a Function<'a>,
         method_diagnostics: &'a BTreeMap<Name, Vec<Diagnostic>>,
+        receiver_methods: &'a BTreeSet<String>,
     ) -> Self {
         let mut scanner = Self {
             index,
             function,
             method_diagnostics,
+            receiver_methods,
             locals: BTreeMap::new(),
             exact_locals: BTreeMap::new(),
             key_locals: BTreeMap::new(),
@@ -700,22 +710,22 @@ impl<'a> Scanner<'a> {
         }
     }
 
-    fn storage(&mut self, call: &ExprMethodCall) {
+    fn storage(&mut self, call: &ExprMethodCall) -> bool {
         let operation = call.method.to_string();
         let Expr::MethodCall(tier) = peel(&call.receiver) else {
-            return;
+            return false;
         };
         let domain = match tier.method.to_string().as_str() {
             "persistent" => "persistent",
             "instance" => "instance",
             "temporary" => "temporary",
-            _ => return,
+            _ => return false,
         };
         let Expr::MethodCall(storage) = peel(&tier.receiver) else {
-            return;
+            return false;
         };
         if storage.method != "storage" || !storage.args.is_empty() || !tier.args.is_empty() {
-            return;
+            return false;
         }
         let position = storage.method.span().start();
         self.consumed_storage
@@ -730,7 +740,7 @@ impl<'a> Scanner<'a> {
                 "unresolved_storage",
                 "storage receiver is not a statically resolved SDK Env binding",
             );
-            return;
+            return true;
         }
         if !matches!(
             operation.as_str(),
@@ -741,10 +751,10 @@ impl<'a> Scanner<'a> {
                 "unsupported_storage_operation",
                 "SDK storage method is outside the supported operations",
             );
-            return;
+            return true;
         }
         if domain == "instance" && operation == "extend_ttl" {
-            return;
+            return true;
         }
         let key = call.args.first().and_then(|key| self.key(key));
         if key.is_none() {
@@ -778,6 +788,7 @@ impl<'a> Scanner<'a> {
             key,
             value_type,
         });
+        true
     }
 }
 
@@ -945,7 +956,14 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
             }
             return;
         }
-        self.storage(call);
+        let storage = self.storage(call);
+        if !storage && self.receiver_methods.contains(&call.method.to_string()) {
+            self.note_operation(
+                call,
+                "unresolved_method_dispatch",
+                "call may dispatch to a local receiver method whose body could not be attributed",
+            );
+        }
         if call.args.iter().any(|arg| self.is_env(arg)) {
             self.note_operation(
                 call,
