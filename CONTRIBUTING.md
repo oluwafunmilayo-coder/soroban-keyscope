@@ -6,7 +6,11 @@ Run `cargo test --locked --test behavior` for the fixture suite. The fixture is 
 
 To add a supported pattern, add a fixture storage call with a real SDK receiver. Assert the contract ID, domain, source position, key interpretation and value type. Pair it with a nearby unsupported pattern and verify its diagnostic and exit code. For a sidecar change, parse the exported output with Sorobase and verify the decoded key or exact XDR where applicable. The [README](README.md) shows how to run and validate the flagship output.
 
-Run `bash scripts/verify-flagship.sh target/flagship-demo` with a new destination for the SDK reference, pinned external examples, and published Sorobase CLI. It needs Git, Python 3, jq, and network access for pinned sources and locked packages.
+Run `bash scripts/verify-flagship.sh target/flagship-demo` with a new destination to check the locked SDK references, rerun the pinned upstream contract tests, and validate sidecars with the published Sorobase CLI. It needs Git, Python 3.11 or newer, jq, and network access for pinned sources and locked packages.
+
+Use this description in the GitHub repository's About field.
+
+> Extract typed storage schemas from Soroban Rust contracts, with source-level diagnostics and Sorobase-compatible sidecar generation.
 
 ## Areas for contributions
 

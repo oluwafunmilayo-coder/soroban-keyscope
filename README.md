@@ -1,8 +1,10 @@
 # Soroban Keyscope
 
-Keyscope reads an existing Soroban Rust workspace and reports the storage keys it can trace from contract methods. It shows which contract uses each key, the Instance, Persistent or Temporary domain, the value type when available, and the source location. For supported contracts it generates a [Sorobase storage-schema v0 sidecar](https://github.com/sorobase/storage-schema) for use with Sorobase's schema tooling.
+Keyscope is a Rust CLI that analyzes Soroban Rust workspaces. It traces supported storage calls from contract methods and reports typed key patterns, the Instance, Persistent or Temporary domain, known value types, and source locations. It generates and validates a Sorobase-compatible storage-schema v0 sidecar for a selected contract when the analysis can resolve its schema.
 
-Use it as a Soroban contract maintainer when you inherit a contract or need to document its storage before a migration. Keyscope derives a draft from ordinary SDK calls and Rust declarations, without requiring schema annotations on the contract. Sorobase supplies the sidecar format, validation and ledger decoding.
+Use it when you inherit a contract or need to document its storage before a migration. Keyscope derives a draft from ordinary SDK calls and Rust declarations without requiring schema annotations.
+
+Sorobase Storage Schema defines the sidecar format, encodes schemas, validates them, and uses them to decode ledger entries. SorArk analyzes Soroban storage for checks such as durability, time to live (TTL), and upgrade compatibility. [Sorobase Storage Schema](https://github.com/sorobase/storage-schema) · [SorArk](https://docs.rs/crate/sorark-ast/0.4.0/source/README.md)
 
 ## Try it
 
@@ -18,11 +20,11 @@ target/debug/soroban-keyscope validate vault.storage.json
 
 The vault sidecar has four entries. `Config` appears in Instance and Persistent storage, `STATE` in Instance storage, and `Owner(Address, Symbol)` in Temporary storage. See the [fixture](tests/fixtures/workspace) and the [assertions](tests/behavior.rs).
 
-The pinned and tested toolchain is Rust and Cargo 1.100.1 on Linux. The fixture and independent SDK reference use Soroban SDK 29.0.1. Source analysis requires Cargo. The external verification workflow also uses Git, Python 3 and jq.
+The pinned and tested toolchain is Rust and Cargo 1.100.1 on Linux. The fixture and baseline SDK reference use Soroban SDK 29.0.1. Source analysis requires Cargo. The external verification workflow also uses Git, Python 3.11 or newer and jq.
 
 To install the binary on your PATH, run `cargo install --locked --path .`. An installed binary also needs Cargo to discover workspace members and library targets.
 
-To run the external demonstration, including a partial contract that must refuse export, use a new destination:
+To run the external demonstration, including the locked SDK 29 reference, SDK 30 host tests and a partial contract that must refuse export, use a new destination:
 
 ```sh
 bash scripts/verify-flagship.sh target/flagship-demo

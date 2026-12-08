@@ -1,0 +1,12 @@
+[package]
+name = "keyscope-sdk30-reference"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "keyscope-sdk30-reference"
+path = "../sdk-reference/src/main.rs"
+
+[dependencies]
+soroban-sdk = "=30.0.0"

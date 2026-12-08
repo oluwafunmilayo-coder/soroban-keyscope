@@ -19,11 +19,12 @@ Keyscope analyzes Rust source with Cargo metadata and a syntax tree. It assumes 
 ## Unsupported
 
 - Macro expansion, custom module paths, external globs, feature and target selection, arbitrary dependency bodies, trait default-method dispatch, and compiler type and borrow checking.
+- Cross-contract collision detection and namespace verification.
 - Deployed contract addresses, ledger reads, Wasm metadata and runtime storage introspection. Keyscope hands sidecars to Sorobase for downstream validation and decoding.
 
 ## Untested
 
-- SDK 30 contract builds beyond the pinned `increment` example, and Protocol 30-specific storage types in the published consumer path. The locked reference targets SDK 29.0.1. See [verification](EVIDENCE.md) for the scope of independent checks.
+- SDK 30 Wasm builds beyond the pinned `increment` example. The SDK 30 checks for `increment`, `ttl` and `token` run on the SDK host test environment. Protocol 30-specific storage types and live ledger decoding with generated sidecars remain untested. See [verification](EVIDENCE.md) for the versions and checked patterns.
 - Full Rust language coverage, platform coverage beyond the tested Linux host, and completeness for contracts using dependency-owned storage.
 
 ## Filesystem and Cargo boundary

@@ -1,0 +1,51 @@
+SDK 30 flagship verification, 2026-12-08
+Local run: bash scripts/verify-flagship.sh target/flagship-sdk30-review (exit 0)
+Keyscope base HEAD with uncommitted verification changes: b2a8874944678d949e54981858b79f4684cfc94a
+
+Toolchain and upstream inputs
+rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+Stellar examples a9a06d13ae5f3c479b045f64f909e54cb01aaa27
+Sorobase 4d553efb8b17e9acf418165cccc7aa944ec997b3
+storage-schema 0.1.0
+soroban-env-host 30.0.1
+soroban-sdk 30.0.0
+stellar-xdr 30.0.0
+Regenerated snapshot protocol 30
+
+Verification input SHA-256
+9893b5455d5ad13fe8a7b8e06f29938061f216752b9e355688a4d0cc8c4e83bc  scripts/verify-flagship.sh
+22f616efd1389454fa86a9c4dc6f31a998b3059cfff1b39f722dbbd956dee7ba  scripts/verify-stellar-examples.py
+2128ff37b68c7ea5976d456db33d90c7f57c6e94c34f6ba3e8781b66fb8bde76  docs/experiments/sdk30-reference/Cargo.toml
+d1e4cebadc063dd3f95a8ffb90a549a9314f1c6ff33ac525ac4b2e97fd228bdd  docs/experiments/sdk30-reference/Cargo.lock
+
+Recorded exit statuses
+sdk30-reference-tree exit 0
+sdk30-reference exit 0
+sdk30-xdr-diff exit 0
+sdk30-increment-test exit 0
+sdk30-ttl-test exit 0
+sdk30-token-test exit 0
+sdk30-increment-sorobase-lint exit 0
+sdk30-ttl-sorobase-lint exit 0
+
+Upstream test output
+increment
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+ttl
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+token
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+Schema comparison output
+{"package":"increment","analyze_exit":0,"matched":[["instance","{\"symbol\": \"COUNTER\"}","u32"]],"missing":[],"sdk30_host_comparison":"matched","sidecar_exit":0,"snapshot":"increment/test_snapshots/test/test.1.json","unexpected":[],"validate_exit":0}
+{"package":"token","analyze_exit":1,"diagnostics":21,"sdk30_host_comparison":"nested allowance captured; export refused","sidecar_exit":1,"storage_accesses":9,"unresolved_keys":3}
+{"package":"ttl","analyze_exit":0,"matched":[["instance","{\"vec\": [{\"symbol\": \"MyKey\"}]}","i32"],["persistent","{\"vec\": [{\"symbol\": \"MyKey\"}]}","i32"],["temporary","{\"vec\": [{\"symbol\": \"MyKey\"}]}","i32"]],"missing":[],"sdk30_host_comparison":"matched","sidecar_exit":0,"snapshot":"ttl/test_snapshots/test/test_extend_ttl_behavior.1.json","unexpected":[],"validate_exit":0}
+
+SDK 30 ToXdr output
+Config 0000001000000001000000010000000f00000006436f6e6669670000
+Owner 0000001000000001000000030000000f000000054f776e6572000000000000120000000100000000000000000000000000000000000000000000000000000000000000010000000f0000000354414700
+Nested 000000100000000100000002000000120000000100000000000000000000000000000000000000000000000000000000000000010000001000000001000000020000000f000000034b4559000000000e000000034b455900
+
+Token export stderr
+soroban-token-contract[soroban_token_contract]@Cargo.toml::contract::Token: export blocked at src/allowance.rs:6:54 [unresolved_key]: storage key expression is outside the supported static patterns

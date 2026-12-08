@@ -19,6 +19,7 @@ stellar="$output/stellar"
 sorobase="$output/sorobase"
 binary="$PWD/target/debug/soroban-keyscope"
 consumer="$PWD/target/sorobase-consumer/bin/storage-schema"
+sdk30_target="$PWD/target/sdk30"
 
 checkout() {
   local url=$1 revision=$2 directory=$3
@@ -37,6 +38,20 @@ expect_partial() {
   fi
 }
 
+capture() {
+  local name=$1 status=0
+  shift
+  {
+    printf '%q ' "$@"
+    printf '\n'
+  } >> "$evidence/sdk30.commands.log"
+  "$@" > "$evidence/$name.stdout" 2> "$evidence/$name.stderr" || status=$?
+  printf '%s exit %s\n' "$name" "$status" >> "$evidence/sdk30.commands.log"
+  cat "$evidence/$name.stdout"
+  cat "$evidence/$name.stderr" >&2
+  return "$status"
+}
+
 # Keep metadata on our tested toolchain even when upstream pins an older Rust.
 active_toolchain=$(rustup show active-toolchain)
 export RUSTUP_TOOLCHAIN=${active_toolchain%% *}
@@ -44,7 +59,7 @@ export RUSTUP_TOOLCHAIN=${active_toolchain%% *}
 set -x
 {
   git rev-parse HEAD
-  git --no-optional-locks status --short
+  git --no-optional-locks status --short --untracked-files=all
   rustc -Vv
   cargo -V
   printf 'Stellar examples %s\nSorobase %s\n' "$stellar_revision" "$sorobase_revision"
@@ -52,6 +67,10 @@ set -x
     --manifest-path docs/experiments/sdk-reference/Cargo.toml |
     jq -er '.packages[].dependencies[] | select(.name == "soroban-sdk") | .req'
 } > "$evidence/environment.txt"
+sha256sum Cargo.toml Cargo.lock rust-toolchain.toml src/*.rs scripts/verify*.{sh,py} \
+  docs/experiments/sdk-reference/{Cargo.toml,Cargo.lock,src/main.rs,xdr.txt} \
+  docs/experiments/sdk30-reference/{Cargo.toml,Cargo.lock} \
+  tests/fixtures/workspace/vault/src/keys/nested.rs > "$evidence/source.sha256"
 
 bash scripts/verify-all.sh
 cargo run --locked --manifest-path docs/experiments/sdk-reference/Cargo.toml \
@@ -60,14 +79,32 @@ diff -u docs/experiments/sdk-reference/xdr.txt "$evidence/sdk-reference.xdr.txt"
 
 checkout https://github.com/stellar/soroban-examples.git "$stellar_revision" "$stellar"
 checkout https://github.com/sorobase/storage-schema.git "$sorobase_revision" "$sorobase"
-python3 scripts/verify-stellar-examples.py "$binary" "$stellar" "$evidence/stellar"
+
+sdk30_reference=docs/experiments/sdk30-reference/Cargo.toml
+capture sdk30-reference-tree cargo tree --locked --manifest-path "$sdk30_reference" --prefix none
+capture sdk30-reference env CARGO_TARGET_DIR="$sdk30_target" \
+  cargo run --locked --manifest-path "$sdk30_reference"
+capture sdk30-xdr-diff diff -u docs/experiments/sdk-reference/xdr.txt "$evidence/sdk30-reference.stdout"
+
+replay="$output/sdk30-replay"
+mkdir "$replay"
+for package in increment ttl token; do
+  # Export only build inputs. The host must write each snapshot from scratch.
+  git -C "$stellar" archive HEAD "$package/src" "$package/Cargo.toml" "$package/Cargo.lock" |
+    tar -x -C "$replay"
+  capture "sdk30-$package-test" env CARGO_TARGET_DIR="$sdk30_target" \
+    cargo test --locked --manifest-path "$replay/$package/Cargo.toml" --lib
+done
+python3 scripts/verify-stellar-examples.py "$binary" "$stellar" "$evidence/stellar" \
+  --sdk30-replay "$replay" --sdk30-reference-lock "${sdk30_reference%/*}/Cargo.lock"
 
 compiler=$(rustc --version | cut -d ' ' -f 2)
 cargo +"$compiler" install --locked --version '=0.1.0' \
   --root "$PWD/target/sorobase-consumer" sik-storage-schema-cli
 "$consumer" --version >> "$evidence/environment.txt"
 for package in increment ttl; do
-  "$consumer" lint --deny-warnings --schema "$evidence/stellar/$package.sidecar.json" \
+  capture "sdk30-$package-sorobase-lint" \
+    "$consumer" lint --deny-warnings --schema "$evidence/stellar/$package.sidecar.json" \
     > "$evidence/$package.sorobase-lint.json"
   jq -e '.notes == []' "$evidence/$package.sorobase-lint.json" > /dev/null
 done
