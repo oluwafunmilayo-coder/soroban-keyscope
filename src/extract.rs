@@ -76,8 +76,17 @@ pub(crate) fn analyze_target(sources: &Sources<'_>, prefix: &str, report: &mut R
     };
     let mut target_diagnostics = sources.diagnostics.clone();
     let mut method_diagnostics: BTreeMap<Name, Vec<Diagnostic>> = BTreeMap::new();
+    let mut receiver_methods = BTreeSet::new();
     for module in sources.modules.values() {
         for item in &module.items {
+            if let Item::Trait(item) = item {
+                receiver_methods.extend(item.items.iter().filter_map(|member| match member {
+                    TraitItem::Fn(method) if method.sig.receiver().is_some() => {
+                        Some(method.sig.ident.to_string())
+                    }
+                    _ => None,
+                }));
+            }
             let attrs = match item {
                 Item::Struct(item) => &item.attrs,
                 Item::Enum(item) => &item.attrs,
@@ -240,12 +249,13 @@ pub(crate) fn analyze_target(sources: &Sources<'_>, prefix: &str, report: &mut R
         }
     }
 
-    let receiver_methods: BTreeSet<_> = index
-        .functions
-        .values()
-        .filter(|function| function.signature.receiver().is_some())
-        .map(|function| function.signature.ident.to_string())
-        .collect();
+    receiver_methods.extend(
+        index
+            .functions
+            .values()
+            .filter(|function| function.signature.receiver().is_some())
+            .map(|function| function.signature.ident.to_string()),
+    );
     let bodies: BTreeMap<_, _> = index
         .functions
         .iter()
@@ -450,9 +460,37 @@ impl<'a> Scanner<'a> {
     }
 
     fn is_env(&self, expression: &Expr) -> bool {
+        if let Expr::MethodCall(call) = peel(expression) {
+            return call.method == "clone" && call.args.is_empty() && self.is_env(&call.receiver);
+        }
         self.local_name(expression)
             .and_then(|name| self.locals.get(&name.to_string()))
             .is_some_and(|ty| ty.as_deref() == Some("Env"))
+    }
+
+    fn note_env_container<'b>(&mut self, span: Span, values: impl IntoIterator<Item = &'b Expr>) {
+        if values.into_iter().any(|expr| self.is_env(expr)) {
+            self.note(
+                span,
+                "unresolved_env_container",
+                "SDK Env is stored in a container whose storage behavior cannot be tracked",
+            );
+        }
+    }
+
+    fn visit_log_arguments(&mut self, mac: &Macro) -> bool {
+        if !self.function.module.sdk(&mac.path, "log") {
+            return false;
+        }
+        let args =
+            mac.parse_body_with(syn::punctuated::Punctuated::<Expr, Token![,]>::parse_terminated);
+        let Ok(args) = args else {
+            return false;
+        };
+        for arg in &args {
+            self.visit_expr(arg);
+        }
+        true
     }
 
     fn resolve(&self, path: &syn::Path) -> Name {
@@ -809,6 +847,21 @@ fn concrete_key(name: String, pattern: serde_json::Value, value: &ScVal) -> Opti
 }
 
 impl<'ast> Visit<'ast> for Scanner<'_> {
+    fn visit_expr_struct(&mut self, expression: &'ast ExprStruct) {
+        self.note_env_container(expression.span(), expression.fields.iter().map(|f| &f.expr));
+        visit::visit_expr_struct(self, expression);
+    }
+
+    fn visit_expr_tuple(&mut self, expression: &'ast ExprTuple) {
+        self.note_env_container(expression.span(), &expression.elems);
+        visit::visit_expr_tuple(self, expression);
+    }
+
+    fn visit_expr_array(&mut self, expression: &'ast ExprArray) {
+        self.note_env_container(expression.span(), &expression.elems);
+        visit::visit_expr_array(self, expression);
+    }
+
     fn visit_block(&mut self, block: &'ast Block) {
         let locals = self.locals.clone();
         let exact_locals = self.exact_locals.clone();
@@ -973,10 +1026,7 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
         }
         let position = call.method.span().start();
         if call.method == "storage"
-            && self
-                .local_name(&call.receiver)
-                .and_then(|name| self.locals.get(&name.to_string()))
-                .is_some_and(|ty| ty.as_deref() == Some("Env"))
+            && self.is_env(&call.receiver)
             && !self
                 .consumed_storage
                 .contains(&(position.line, position.column))
@@ -991,10 +1041,11 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
     }
 
     fn visit_expr_macro(&mut self, expression: &'ast ExprMacro) {
-        let module = self.function.module;
-        if !["symbol_short", "log"]
-            .iter()
-            .any(|name| module.sdk(&expression.mac.path, name))
+        if !self
+            .function
+            .module
+            .sdk(&expression.mac.path, "symbol_short")
+            && !self.visit_log_arguments(&expression.mac)
         {
             self.note(
                 expression.span(),
@@ -1005,19 +1056,7 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
     }
 
     fn visit_stmt_macro(&mut self, statement: &'ast StmtMacro) {
-        let module = self.function.module;
-        let args = statement
-            .mac
-            .parse_body_with(syn::punctuated::Punctuated::<Expr, Token![,]>::parse_terminated);
-        if module.sdk(&statement.mac.path, "log") {
-            if let Ok(args) = args {
-                for arg in &args {
-                    self.visit_expr(arg);
-                }
-                return;
-            }
-        }
-        {
+        if !self.visit_log_arguments(&statement.mac) {
             self.note(
                 statement.span(),
                 "statement_macro",

@@ -1,0 +1,77 @@
+Keyscope readiness verification, 2026-12-08
+Local changes based on 249ac2192536bde657af82f2cb3cee55f3d255a9
+
+Pinned inputs and tool versions
+rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+Stellar examples a9a06d13ae5f3c479b045f64f909e54cb01aaa27
+Sorobase 4d553efb8b17e9acf418165cccc7aa944ec997b3
+storage-schema 0.1.0
+Keeper Network 06d5749bee192bea4258a53abaf7e192d245a466
+soroban-env-host 30.0.1
+soroban-sdk 30.0.0
+stellar-xdr 30.0.0
+Ledger snapshot protocol 30
+
+Reproduction commands and local exit statuses
+bash scripts/verify-flagship.sh <new-output-directory> [0]
+bash scripts/verify-keeper.sh <new-output-directory> [0]
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+sdk30-reference-tree exit 0
+sdk30-reference exit 0
+sdk30-xdr-diff exit 0
+sdk30-increment-test exit 0
+sdk30-ttl-test exit 0
+sdk30-token-test exit 0
+sdk30-increment-sorobase-lint exit 0
+sdk30-increment-snapshot-xdr exit 0
+sdk30-increment-sorobase-decode exit 0
+sdk30-ttl-sorobase-lint exit 0
+sdk30-ttl-snapshot-xdr exit 0
+sdk30-ttl-sorobase-decode exit 0
+
+SDK 30 host rows decoded by published Sorobase CLI
+[["COUNTER","instance","u32",3]]
+[["temporary:DataKey::MyKey","temporary","i32",2],["persistent:DataKey::MyKey","persistent","i32",0],["instance:DataKey::MyKey","instance","i32",1]]
+
+Keeper Network output
+init exit 0 (expected 0)
+fetch exit 0 (expected 0)
+checkout exit 0 (expected 0)
+analysis exit 1 (expected 1)
+time-window-sidecar exit 0 (expected 0)
+time-window-validate exit 0 (expected 0)
+time-window-lint exit 0 (expected 0)
+registry-refusal exit 1 (expected 1)
+["DataKey::End","persistent","u64"]
+["DataKey::Initialized","persistent","bool"]
+["DataKey::Start","persistent","u64"]
+keeper-registry[keeper_registry]@contracts/keeper-registry/Cargo.toml::KeeperRegistry: export blocked at contracts/keeper-registry/src/admin.rs:46:9 [unresolved_env_call]: call receiving SDK Env is outside the analyzed source call graph
+
+Source-analysis probes (published and candidate sidecar exits)
+branch-reassignment published=1 candidate=1
+clone-argument published=0 candidate=1
+cloned-handle-alias published=0 candidate=1
+dependency-env published=1 candidate=1
+function-pointer published=1 candidate=1
+handle-alias published=1 candidate=1
+opaque-macro published=1 candidate=1
+struct-wrapper published=0 candidate=1
+trait-default published=0 candidate=1
+tuple-wrapper published=0 candidate=1
+
+Intentional snapshot mismatch (exit 1)
+ValueError: ttl schema differs from the regenerated SDK 30 snapshot
+
+Verification input SHA-256
+16941af564f120829855a2bf7acd80830d532f9759691f53cbb2a2c22210a4e2  src/extract.rs
+c08ad6c7e69bb39581709034b7def720fa16db7f406a43f3d2f96d267d2d1cff  tests/behavior.rs
+bc25279c16a231988e6f8a5a5b37b168972cf27bd0f0d1f1c48fca05a0f5cec0  scripts/verify-flagship.sh
+a4a7bf0b7124ea8a7ecac6d8e00d900ea5e5d1fd641093cf01b8d7ea2764e849  scripts/verify-keeper.sh
+84a64a299c54ca7a2468e253c5e975253885033a39664d98263faee6bde9d10b  docs/experiments/sdk30-reference/Cargo.toml
+ffd857fa580150a30fd358395ea37102ddc878a83b7b8a8c4fe31191c1bd599e  docs/experiments/sdk30-reference/Cargo.lock
+3a6e65cf7d7107d160f497b5fae371c001591166f61723d443882538c3639094  docs/experiments/sdk30-reference/src/bin/snapshot-entries.rs

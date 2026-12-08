@@ -69,7 +69,7 @@ set -x
 } > "$evidence/environment.txt"
 sha256sum Cargo.toml Cargo.lock rust-toolchain.toml src/*.rs scripts/verify*.{sh,py} \
   docs/experiments/sdk-reference/{Cargo.toml,Cargo.lock,src/main.rs,xdr.txt} \
-  docs/experiments/sdk30-reference/{Cargo.toml,Cargo.lock} \
+  docs/experiments/sdk30-reference/{Cargo.toml,Cargo.lock,src/bin/snapshot-entries.rs} \
   tests/fixtures/workspace/vault/src/keys/nested.rs > "$evidence/source.sha256"
 
 bash scripts/verify-all.sh
@@ -107,7 +107,20 @@ for package in increment ttl; do
     "$consumer" lint --deny-warnings --schema "$evidence/stellar/$package.sidecar.json" \
     > "$evidence/$package.sorobase-lint.json"
   jq -e '.notes == []' "$evidence/$package.sorobase-lint.json" > /dev/null
+  capture "sdk30-$package-snapshot-xdr" env CARGO_TARGET_DIR="$sdk30_target" \
+    cargo run --locked --manifest-path "$sdk30_reference" --bin snapshot-entries \
+    < "$evidence/stellar/$package.sdk30.snapshot.json" > "$evidence/$package.sdk30.entries.json"
+  capture "sdk30-$package-sorobase-decode" \
+    "$consumer" decode --strict --schema "$evidence/stellar/$package.sidecar.json" \
+    --entries "$evidence/$package.sdk30.entries.json" > "$evidence/$package.sdk30.decode.json"
 done
+jq -e '.summary.total == 1 and .summary.by_status.matched == 1
+  and ([.entries[] | [.name, .durability, .value_type, .value]] == [["COUNTER", "instance", "u32", 3]])' \
+  "$evidence/increment.sdk30.decode.json" > /dev/null
+jq -e '.summary.total == 3 and .summary.by_status.matched == 3
+  and ([.entries[] | [.durability, .value_type, .value]] | sort) ==
+    [["instance", "i32", 1], ["persistent", "i32", 0], ["temporary", "i32", 2]]' \
+  "$evidence/ttl.sdk30.decode.json" > /dev/null
 
 # Sorobase's own SDK capture supplies a second check of the counter's stored type.
 cp -- "$sorobase/fixtures/testhost/increment.entries.json" "$evidence/sorobase-increment.entries.json"

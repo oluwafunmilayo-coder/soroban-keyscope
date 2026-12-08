@@ -3,10 +3,13 @@ name = "keyscope-sdk30-reference"
 version = "0.0.0"
 edition = "2021"
 publish = false
+default-run = "keyscope-sdk30-reference"
 
 [[bin]]
 name = "keyscope-sdk30-reference"
 path = "../sdk-reference/src/main.rs"
 
 [dependencies]
+serde_json = "1"
 soroban-sdk = "=30.0.0"
+stellar-xdr = { version = "=30.0.0", features = ["base64", "serde"] }

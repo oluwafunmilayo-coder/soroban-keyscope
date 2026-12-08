@@ -13,7 +13,9 @@ Keyscope analyzes Rust source with Cargo metadata and a syntax tree. It assumes 
 
 - Unevaluated feature and target conditions, skipped macro attributes, and source-layout findings can affect several contracts. When an omitted item cannot be attributed safely, all identifiable contracts in its Cargo target are treated as partial. Separate targets can still export.
 - Immutable local key aliases retain known values. Mutable aliases and values determined by reassignment or branch execution can be unresolved. Read value types can remain unknown at an access site even when another access establishes the schema's value type.
-- Key constructors and statically named helpers are resolved within the input workspace. Calls to unresolved functions and methods that visibly receive a typed environment block the caller's export. Calls that may dispatch to a local receiver method also block export when the receiver cannot be resolved. Storage hidden behind indirect dispatch or a wrapper that carries an environment may escape detection.
+- Key constructors and statically named helpers are resolved within the input workspace. Opaque calls visibly receiving a typed environment or its direct clone block the caller's export. Directly nesting a tracked environment in a struct, tuple or array also blocks export. Receiver calls matching local implementations or trait declarations can block export by method name when dispatch cannot be attributed. That guard can flag unrelated receivers with the same method name.
+- Storage handles saved in local bindings are reported as unresolved. Key aliases are tracked for supported immutable bindings. The analyzer does not follow reassignment or choose between runtime branches.
+- SDK `log!` argument expressions are visited in both statement and expression positions. Other observed opaque macros emit diagnostics. Storage hidden inside dependency bodies, opaque wrappers, unrecognized macro expansions or dispatch without a visible environment can still escape detection.
 - User-defined nested fields, generic containers, numeric enums, computed expressions and helper arguments without statically known origin may be unresolved. The Stellar token's allowance key includes a user-defined struct and its stored value is also a user-defined struct. That contract cannot be exported.
 
 ## Unsupported
@@ -24,7 +26,7 @@ Keyscope analyzes Rust source with Cargo metadata and a syntax tree. It assumes 
 
 ## Untested
 
-- SDK 30 Wasm builds beyond the pinned `increment` example. The SDK 30 checks for `increment`, `ttl` and `token` run on the SDK host test environment. Protocol 30-specific storage types and live ledger decoding with generated sidecars remain untested. See [verification](EVIDENCE.md) for the versions and checked patterns.
+- SDK 30 Wasm builds beyond the pinned `increment` example. The SDK 30 checks for `increment`, `ttl` and `token` run on the SDK host. Protocol 30-specific storage types and live ledger decoding with generated sidecars remain untested. See [verification](EVIDENCE.md) for the versions and checked patterns.
 - Full Rust language coverage, platform coverage beyond the tested Linux host, and completeness for contracts using dependency-owned storage.
 
 ## Filesystem and Cargo boundary

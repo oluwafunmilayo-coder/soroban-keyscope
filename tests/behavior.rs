@@ -624,6 +624,7 @@ impl Holder {
     }
 }
 
+
 #[contract]
 struct Contract;
 #[contractimpl]
@@ -637,7 +638,12 @@ impl Contract {
     );
     let report = output(cli(path.path(), "analyze", &[]), 1);
     let contract = &report["contracts"][0];
-    let diagnostic = &contract["diagnostics"][0];
+    let diagnostic = contract["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["code"] == "unresolved_method_dispatch")
+        .unwrap();
     assert_eq!(contract["partial"], true);
     assert_eq!(contract["accesses"][0]["domain"], "instance");
     assert_eq!(diagnostic["code"], "unresolved_method_dispatch");
@@ -647,4 +653,83 @@ impl Contract {
     let refused = cli(path.path(), "sidecar", &["--contract", id]);
     code(&refused, 1);
     assert!(refused.stdout.is_empty());
+}
+
+#[test]
+fn opaque_calls_and_macros_cannot_hide_visible_storage() {
+    for (body, code_name, operation) in [
+        ("dependency::write(env.clone());", "unresolved_env_call", None),
+        ("let context = Context { env }; dependency::write(context);", "unresolved_env_container", None),
+        ("let context = (env, true); dependency::write(context);", "unresolved_env_container", None),
+        ("let context = dependency::get_context(); context.flush();", "unresolved_method_dispatch", Some("flush")),
+        ("let callback: fn(Env) = store; callback(env);", "unresolved_env_call", None),
+        ("dependency::write(env);", "unresolved_env_call", None),
+        ("let storage = env.storage().persistent(); storage.set(&5u32, &true);", "unresolved_storage", Some("storage")),
+        ("let storage = env.clone().storage().persistent(); storage.set(&5u32, &true);", "unresolved_storage", Some("storage")),
+        ("let mut key = 5u32; if flag { key = 6u32; } env.storage().temporary().set(&key, &true);", "unresolved_key", Some("set")),
+        ("hidden_storage!(env);", "statement_macro", None),
+    ] {
+        let source = format!(
+            r#"
+use soroban_sdk::{{contract, contractimpl, Env}};
+struct Context {{ env: Env }}
+trait Flush {{
+    fn flush(&self) {{ store(Env::default()); }}
+}}
+impl Flush for Context {{}}
+fn store(env: Env) {{ env.storage().persistent().set(&5u32, &true); }}
+macro_rules! hidden_storage {{ ($env:ident) => {{ store($env) }}; }}
+#[contract]
+struct Contract;
+#[contractimpl]
+impl Contract {{
+    pub fn put(env: Env, flag: bool) {{
+        env.storage().instance().set(&true, &1u32);
+        {body}
+    }}
+}}
+"#
+        );
+        let path = single_package(&source);
+        let analyzed = cli(path.path(), "analyze", &[]);
+        assert_eq!(analyzed.status.code(), Some(1), "source: {body}");
+        let report = output(analyzed, 1);
+        let contract = &report["contracts"][0];
+        assert!(contract["diagnostics"].as_array().unwrap().iter().any(|item| {
+            item["code"] == code_name
+                && item["operation"].as_str() == operation
+                && item["location"]["file"] == "src/lib.rs"
+                && item["blocks_export"] == true
+        }), "source: {body}\n{report}");
+        let id = contract["id"].as_str().unwrap();
+        let refused = cli(path.path(), "sidecar", &["--contract", id]);
+        code(&refused, 1);
+        assert!(refused.stdout.is_empty());
+    }
+}
+
+#[test]
+fn sdk_log_arguments_are_analyzed_in_expression_position() {
+    let path = single_package(
+        r#"
+use soroban_sdk::{contract, contractimpl, log, Env};
+#[contract]
+struct Contract;
+#[contractimpl]
+impl Contract {
+    pub fn put(env: Env) {
+        let () = log!(&env, "value: {}", {
+            env.storage().instance().set(&5u32, &true);
+            1u32
+        });
+    }
+}
+"#,
+    );
+    let result = output(cli(path.path(), "analyze", &[]), 0);
+    let accesses = result["contracts"][0]["accesses"].as_array().unwrap();
+    assert_eq!(accesses.len(), 1);
+    assert_eq!(accesses[0]["operation"], "set");
+    assert_eq!(accesses[0]["domain"], "instance");
+    assert_eq!(accesses[0]["value_type"], "bool");
 }
